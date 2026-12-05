@@ -3814,6 +3814,11 @@ html.ff-dark .ff-letter-sparkle.ff-sp-8 { color: #FEF9C3; }
     transform: translateY(-1px);
 }
 
+.ff-letter-dock-btn:focus:not(:focus-visible) {
+    outline: none !important;
+    box-shadow: none !important;
+}
+
 html.ff-dark .ff-letter-dock-btn {
     border-color: #1E2F4D !important;
     background: transparent !important;

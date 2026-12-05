@@ -2478,7 +2478,7 @@ function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
     noWeightBadge.style.marginLeft = '8px';
     row.appendChild(noWeightBadge);
 
-    let showWeightage = false;
+    let showWeightage = true;
     result.style.cursor = 'pointer';
     result.title = 'Click to toggle between percentage and weightage';
     result.addEventListener('click', () => {

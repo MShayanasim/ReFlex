@@ -440,8 +440,12 @@
         btn.title = `${semInfo.displayName} Letter`;
         btn.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2.5"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg>';
 
-        btn.addEventListener('click', () => {
-            openLetterModal(sem, semInfo, record, mainCard, { isFirstOpen: false, isPreview: Boolean(options.isPreview) });
+        btn.addEventListener('click', (e) => {
+            openLetterModal(sem, semInfo, record, mainCard, {
+                isFirstOpen: false,
+                isPreview: Boolean(options.isPreview),
+                openedViaKeyboard: Boolean(e && e.detail === 0)
+            });
         });
 
         titleGroup.appendChild(btn);
@@ -603,22 +607,27 @@
         `;
 
         let closed = false;
-        const closeModal = () => {
+        const closeModal = (viaKeyboard) => {
             if (closed) return;
             closed = true;
+            const shouldRestoreFocus = Boolean(options.openedViaKeyboard || viaKeyboard);
             const restoreTarget = _lastTriggerEl;
             _lastTriggerEl = null;
             clearModalArtifacts();
             if (options.isFirstOpen && options.sourceEnvelope) {
-                animateEnvelopeToDock(options.sourceEnvelope, mainCard, sem, semInfo, record, tier, palette, Boolean(options.isPreview), true);
+                animateEnvelopeToDock(options.sourceEnvelope, mainCard, sem, semInfo, record, tier, palette, Boolean(options.isPreview), shouldRestoreFocus);
             } else {
                 let dock = mainCard.querySelector('.ff-letter-dock-btn');
                 if (!dock) {
                     dock = mountDockedIcon(mainCard, sem, semInfo, record, { animatePop: false, isPreview: Boolean(options.isPreview) });
                 }
-                const target = (restoreTarget && restoreTarget.isConnected) ? restoreTarget : dock;
-                if (target && typeof target.focus === 'function') {
-                    try { target.focus({ preventScroll: true }); } catch (e) {}
+                if (shouldRestoreFocus) {
+                    const target = (restoreTarget && restoreTarget.isConnected) ? restoreTarget : dock;
+                    if (target && typeof target.focus === 'function') {
+                        try { target.focus({ preventScroll: true }); } catch (e) {}
+                    }
+                } else if (dock && document.activeElement === dock && typeof dock.blur === 'function') {
+                    dock.blur();
                 }
             }
         };
@@ -626,14 +635,14 @@
         const modalEl = backdrop.querySelector('.ff-letter-modal');
         const closeX = backdrop.querySelector('.ff-letter-modal-close');
         const closeAction = backdrop.querySelector('.ff-letter-modal-btn');
-        if (closeX) closeX.addEventListener('click', closeModal);
-        if (closeAction) closeAction.addEventListener('click', closeModal);
+        if (closeX) closeX.addEventListener('click', (e) => closeModal(Boolean(e && e.detail === 0)));
+        if (closeAction) closeAction.addEventListener('click', (e) => closeModal(Boolean(e && e.detail === 0)));
         backdrop.addEventListener('click', (e) => {
-            if (e.target === backdrop) closeModal();
+            if (e.target === backdrop) closeModal(false);
         });
 
         _modalKeyHandler = (e) => {
-            if (e.key === 'Escape') closeModal();
+            if (e.key === 'Escape') closeModal(true);
         };
         document.addEventListener('keydown', _modalKeyHandler);
 
@@ -690,7 +699,8 @@
             openLetterModal(sem, semInfo, record, mainCard, {
                 isFirstOpen: true,
                 sourceEnvelope: wrap,
-                isPreview: Boolean(options.isPreview)
+                isPreview: Boolean(options.isPreview),
+                openedViaKeyboard: Boolean(e && e.detail === 0)
             });
         });
 
