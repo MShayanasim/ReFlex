@@ -7,6 +7,9 @@
     let attObserver = null;
     let _attThemeListener = null;
     let _attCreditListener = null;
+    let _attSemOutsideClick = null;
+    let _attSemEscapeHandler = null;
+    let _attSemLoadingTimer = null;
     let _lastAttIsDark = null;
     let _processedTables = new WeakSet();
     let _activeTables = new Map();
@@ -31,6 +34,7 @@ function runAttendance() {
     if (attObserver) { attObserver.disconnect(); attObserver = null; }
 
     _lastAttIsDark = document.documentElement.classList.contains('ff-dark');
+    enhanceSemesterDropdown();
     enhanceAttendanceTables();
 
     // Watch for inner-page tab switches (same URL, new table content)
@@ -43,6 +47,7 @@ function runAttendance() {
                 return;
             }
             if (attObserver) attObserver.disconnect();
+            enhanceSemesterDropdown();
             enhanceAttendanceTables();
             if (attObserver) attObserver.observe(area, { childList: true, subtree: true });
         }, 400);
@@ -126,6 +131,7 @@ function enhanceAttendanceTables() {
 
         const presenceIdx = hCells.findIndex(h => h.includes('presence'));
         const durationIdx = hCells.findIndex(h => h.includes('duration'));
+        table.classList.add('ff-att-table');
         buildBar(table, presenceIdx, durationIdx, cachedTabLinks);
         _processedTables.add(table);
         _activeTables.set(table, { presenceIdx, durationIdx });
@@ -274,7 +280,10 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
         if (presText && presText !== '-') {
             hasMarkedClasses = true;
         }
-        if (presText === 'A') {
+        const isAbsentRow = presText === 'A';
+        row.classList.toggle('ff-att-row-absent', isAbsentRow);
+        if (presCell) presCell.classList.toggle('ff-att-cell-absent', isAbsentRow);
+        if (isAbsentRow) {
             const dur = durationIdx >= 0 ? (parseFloat(tds[durationIdx]?.textContent) || 1) : 1;
             absentHours += dur;
         }
@@ -291,31 +300,19 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
     // ─ build bar ─
     const bar = document.createElement('div');
     bar.className = 'ff-att-bar';
-    bar.style.cssText = [
-        'display:flex', 'align-items:center', 'flex-wrap:wrap', 'gap:10px',
-        'padding:7px 12px', 'margin-bottom:8px',
-        isDark ? 'background:#1e293b' : 'background:#f0f4ff',
-        isDark ? 'border:1px solid rgba(255,255,255,0.08)' : 'border:1px solid #c8d6f0',
-        'border-radius:5px', 'font-size:0.875rem', 'font-family:inherit'
-    ].join(';');
 
     // Counter pill
     const counter = document.createElement('span');
-    counter.style.cssText = `font-weight:700;color:${activeColor};`;
+    counter.className = 'ff-att-counter';
+    counter.style.color = activeColor;
     counter.textContent = `Absent Hours: ${absents} / ${maxAbsents}h`;
 
     // Warning or 100% attendance message
-    const warn = document.createElement('span');
+    const warn = document.createElement('button');
+    warn.type = 'button';
     if (danger || isPerfect) {
-        warn.style.cssText = [
-            `color:${activeColor}`,
-            'font-weight:700',
-            'font-style:italic',
-            'cursor:pointer',
-            'user-select:none',
-            'display:inline-block',
-            'transition:transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.15s ease'
-        ].join(';');
+        warn.className = 'ff-att-warn';
+        warn.style.color = activeColor;
         warn.title = 'Click to roll';
         warn.textContent = getWarningMessage(table, absents, warnAt, maxAbsents, false, isPerfect);
 
@@ -337,14 +334,9 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
     // Filter button
     let filtered = Boolean(table._ffAttFiltered);
     const sortBtn = document.createElement('button');
+    sortBtn.type = 'button';
+    sortBtn.className = 'ff-att-filter-btn' + (filtered ? ' is-active' : '');
     sortBtn.textContent = filtered ? 'Show All' : 'Show Absents Only';
-    sortBtn.style.cssText = [
-        'margin-left:auto', 'padding:4px 13px',
-        isDark ? 'background:#3b4fd8' : 'background:#2980b9',
-        'color:#fff',
-        'border:none', 'border-radius:4px',
-        'cursor:pointer', 'font-size:0.8rem', 'font-weight:600'
-    ].join(';');
 
     sortBtn.addEventListener('click', () => {
         const rows = getDataRows(table);
@@ -361,6 +353,7 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
             sortBtn.textContent = 'Show Absents Only';
             filtered = false;
         }
+        sortBtn.classList.toggle('is-active', filtered);
         table._ffAttFiltered = filtered;
     });
 
@@ -492,10 +485,29 @@ function syncTabWarningDot(table, tier, rowCount, isDark, cachedTabLinks) {
 
     tabLink.querySelectorAll('.ff-att-tab-dot').forEach(el => el.remove());
 
+    const courseCode = extractCourseCode(findCourseHeading(table) || tabLink.textContent || '') || 'Course';
     if (!tier.danger) {
         tabLink.classList.remove('ff-att-tab-host');
+        if (tier.tierKey === 'perfect') {
+            tabLink.setAttribute('title', `${courseCode} — 100% attendance`);
+            tabLink.setAttribute('aria-label', `${courseCode}, 100% attendance`);
+            tabLink.dataset.ffAttLabelSet = '1';
+        } else if (tabLink.dataset.ffAttLabelSet === '1') {
+            tabLink.removeAttribute('title');
+            tabLink.removeAttribute('aria-label');
+            delete tabLink.dataset.ffAttLabelSet;
+        }
         return;
     }
+
+    const statusLabel = tier.tierKey === 'drop'
+        ? `${courseCode} — attendance limit exceeded`
+        : tier.remaining <= 0
+            ? `${courseCode} — 0 offs left`
+            : `${courseCode} — ${tier.remaining} ${tier.remaining === 1 ? 'off' : 'offs'} left`;
+    tabLink.setAttribute('title', statusLabel);
+    tabLink.setAttribute('aria-label', statusLabel);
+    tabLink.dataset.ffAttLabelSet = '1';
 
     tabLink.classList.add('ff-att-tab-host');
     const dot = document.createElement('span');
@@ -512,6 +524,167 @@ function syncTabWarningDot(table, tier, rowCount, isDark, cachedTabLinks) {
 function clearTabWarningDots() {
     document.querySelectorAll('.ff-att-tab-dot').forEach(el => el.remove());
     document.querySelectorAll('.ff-att-tab-host').forEach(el => el.classList.remove('ff-att-tab-host'));
+    document.querySelectorAll('[data-ff-att-label-set="1"]').forEach(el => {
+        el.removeAttribute('title');
+        el.removeAttribute('aria-label');
+        delete el.dataset.ffAttLabelSet;
+    });
+}
+
+// ── Custom Semester Dropdown (matches Marks tab selector) ──────────────────
+function tearDownSemesterDropdown() {
+    clearTimeout(_attSemLoadingTimer);
+    _attSemLoadingTimer = null;
+    if (_attSemOutsideClick) {
+        document.removeEventListener('click', _attSemOutsideClick);
+        _attSemOutsideClick = null;
+    }
+    if (_attSemEscapeHandler) {
+        document.removeEventListener('keydown', _attSemEscapeHandler);
+        _attSemEscapeHandler = null;
+    }
+    document.querySelectorAll('.ff-att-sem-wrapper').forEach(el => el.remove());
+    document.querySelectorAll('select[data-ff-att-sem-hidden="1"]').forEach(sel => {
+        sel.style.display = '';
+        delete sel.dataset.ffAttSemHidden;
+    });
+}
+
+function enhanceSemesterDropdown() {
+    const nativeSelect = document.querySelector('select#SemId');
+    if (!nativeSelect || nativeSelect.options.length === 0) return;
+
+    const existing = document.querySelector('.ff-att-sem-wrapper');
+    if (nativeSelect.dataset.ffAttSemHidden === '1' && existing && existing.isConnected) return;
+
+    tearDownSemesterDropdown();
+
+    nativeSelect.dataset.ffAttSemHidden = '1';
+    nativeSelect.style.display = 'none';
+
+    const selectedOpt = nativeSelect.selectedOptions[0] || nativeSelect.options[0];
+    const selectedValue = nativeSelect.value || (selectedOpt ? selectedOpt.value : '');
+    const selectedLabel = (selectedOpt ? selectedOpt.textContent : 'Current').trim();
+
+    const semWrapper = document.createElement('div');
+    semWrapper.className = 'ff-semester-wrapper ff-att-sem-wrapper';
+
+    const semBtn = document.createElement('button');
+    semBtn.type = 'button';
+    semBtn.className = 'ff-semester-selector';
+    semBtn.setAttribute('aria-haspopup', 'listbox');
+    semBtn.setAttribute('aria-expanded', 'false');
+
+    const semBtnLabel = document.createElement('span');
+    semBtnLabel.textContent = selectedLabel;
+    semBtn.appendChild(semBtnLabel);
+    semBtn.insertAdjacentHTML(
+        'beforeend',
+        '<svg class="ff-semester-chevron" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>'
+    );
+
+    const dropdown = document.createElement('div');
+    dropdown.className = 'ff-semester-dropdown';
+    dropdown.setAttribute('role', 'listbox');
+
+    const syncSemOpen = (isOpen) => {
+        dropdown.classList.toggle('open', isOpen);
+        semBtn.classList.toggle('open', isOpen);
+        semBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    };
+
+    Array.from(nativeSelect.options).forEach(opt => {
+        const isSelected = opt.value === selectedValue;
+        const optLabel = opt.textContent.trim();
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'ff-semester-option' + (isSelected ? ' active' : '');
+        item.setAttribute('role', 'option');
+        item.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+        item.textContent = optLabel;
+        item.addEventListener('click', () => {
+            if (opt.value === selectedValue) {
+                syncSemOpen(false);
+                semBtn.focus();
+                return;
+            }
+            const prevLabel = semBtnLabel.textContent;
+            syncSemOpen(false);
+            semBtnLabel.textContent = optLabel + ' (Loading...)';
+            clearTimeout(_attSemLoadingTimer);
+            _attSemLoadingTimer = setTimeout(() => {
+                if (semBtnLabel.isConnected) semBtnLabel.textContent = prevLabel;
+            }, 5000);
+            window.addEventListener('pagehide', () => clearTimeout(_attSemLoadingTimer), { once: true });
+
+            nativeSelect.value = opt.value;
+            nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+            if (!nativeSelect.getAttribute('onchange')) {
+                const form = nativeSelect.closest('form');
+                if (form) form.submit();
+            }
+        });
+        dropdown.appendChild(item);
+    });
+
+    semBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        syncSemOpen(!dropdown.classList.contains('open'));
+    });
+
+    semBtn.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!dropdown.classList.contains('open')) syncSemOpen(true);
+            const items = Array.from(dropdown.querySelectorAll('.ff-semester-option'));
+            if (items.length === 0) return;
+            const target = e.key === 'ArrowUp'
+                ? items[items.length - 1]
+                : (dropdown.querySelector('.ff-semester-option.active') || items[0]);
+            target.focus();
+        }
+    });
+
+    _attSemOutsideClick = (e) => {
+        if (!semWrapper.contains(e.target)) {
+            syncSemOpen(false);
+        }
+    };
+    _attSemEscapeHandler = (e) => {
+        if (!dropdown.classList.contains('open')) return;
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            syncSemOpen(false);
+            semBtn.focus();
+            return;
+        }
+        if (e.key === 'Tab') {
+            syncSemOpen(false);
+            return;
+        }
+        const items = Array.from(dropdown.querySelectorAll('.ff-semester-option'));
+        if (items.length === 0) return;
+        const curIdx = items.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            items[curIdx === -1 ? 0 : (curIdx + 1) % items.length].focus();
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            items[curIdx === -1 ? items.length - 1 : (curIdx - 1 + items.length) % items.length].focus();
+        } else if (e.key === 'Home') {
+            e.preventDefault();
+            items[0].focus();
+        } else if (e.key === 'End') {
+            e.preventDefault();
+            items[items.length - 1].focus();
+        }
+    };
+    document.addEventListener('click', _attSemOutsideClick);
+    document.addEventListener('keydown', _attSemEscapeHandler);
+
+    semWrapper.appendChild(semBtn);
+    semWrapper.appendChild(dropdown);
+    nativeSelect.insertAdjacentElement('afterend', semWrapper);
 }
 
 // ── Cleanup (called by ff-observer tearDown) ───────────────────────────────
@@ -537,8 +710,10 @@ function tearDownAttendance() {
         tbl._ffAttFiltered = false;
         delete tbl._ffCourseHeading;
     });
+    document.querySelectorAll('table.ff-att-table').forEach(tbl => tbl.classList.remove('ff-att-table'));
     bars.forEach(el => el.remove());
     clearTabWarningDots();
+    tearDownSemesterDropdown();
     _processedTables = new WeakSet();
     _activeTables.clear();
 }

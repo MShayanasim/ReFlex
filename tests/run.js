@@ -72,6 +72,12 @@ suite('Build', 'styles.css @font-face URLs use extension prefix and files exist'
     }
 });
 
+suite('Build', 'styles.css defines --danger-color in light and dark mode', () => {
+    const css = readRootFile('styles.css');
+    assert.ok(css.includes('--danger-color: #dc2626'), 'styles.css must define light --danger-color');
+    assert.ok(css.includes('--danger-color: #F87171'), 'styles.css must define dark --danger-color');
+});
+
 // ── 2. Marks & Weightage Reconciliation Tests ────────────────────────────
 const contentJs = readRootFile('content.js');
 

@@ -13,6 +13,9 @@
     })(); // Default: ReFlex UI on
     let _outsideClickHandler = null; // Hoisted ref for drawer outside-click listener
     let _semDropdownCloseHandler = null; // Hoisted ref for semester dropdown listener
+    let _overlayEscapeHandler = null; // Hoisted ref for Escape dismissal across overlays
+    let _activeCustomSelect = null; // Active custom select dropdown state
+    let _gpaSidebarOpen = false; // Hoisted ref before initReFlex runs ffTearDownMarks
 
 function initState() {
     if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
@@ -46,6 +49,8 @@ function initState() {
             if (uiSwitch) {
                 uiSwitch.classList.toggle('on', ffUIEnabled);
                 uiSwitch.title = ffUIEnabled ? 'Switch to Original UI' : 'Switch to ReFlex UI';
+                uiSwitch.setAttribute('aria-checked', String(ffUIEnabled));
+                uiSwitch.setAttribute('aria-label', uiSwitch.title);
             }
             if (ffUIEnabled !== prevUiEnabled && window.ffSetUiEnabled) {
                 window.ffSetUiEnabled(ffUIEnabled);
@@ -279,6 +284,27 @@ window.ffStartVisibilityAwarePolling = startVisibilityAwarePolling;
 // 2. THEME & TOPBAR TOGGLE — Instant single-frame switch + topbar injection
 // ══════════════════════════════════════════════════════════════════════════
 
+function getThemeIconSvg(isDark) {
+    if (isDark) {
+        return `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg>`;
+    }
+    return `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>`;
+}
+
+function ffShowToast(message, type = 'info') {
+    document.querySelectorAll('.ff-toast').forEach(t => t.remove());
+    const toast = document.createElement('div');
+    toast.className = `ff-toast ff-toast-${type}`;
+    toast.setAttribute('role', 'status');
+    toast.textContent = message;
+    document.body.appendChild(toast);
+    requestAnimationFrame(() => toast.classList.add('open'));
+    setTimeout(() => {
+        toast.classList.remove('open');
+        setTimeout(() => toast.remove(), 220);
+    }, 3600);
+}
+
 let _themeTransitionRaf = null;
 let _themeTransitionTimeout = null;
 
@@ -325,8 +351,9 @@ function ffToggleTheme() {
     document.querySelectorAll('.ff-theme-switch').forEach(btn => {
         btn.classList.toggle('dark', nowDark);
         const icon = btn.querySelector('.ff-theme-icon');
-        if (icon) icon.textContent = nowDark ? '☀️' : '🌙';
+        if (icon) icon.innerHTML = getThemeIconSvg(nowDark);
         btn.title = nowDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+        btn.setAttribute('aria-label', btn.title);
     });
 
     // Force synchronous reflow so every element commits and renders in this exact single frame
@@ -355,7 +382,22 @@ function ffToggleTheme() {
 }
 window.ffToggleTheme = ffToggleTheme;
 
+function ffEnsureBrandLogoLabel() {
+    document.querySelectorAll('a.m-brand__logo-wrapper').forEach(a => {
+        if (!a.getAttribute('aria-label')) a.setAttribute('aria-label', 'Flex Home');
+    });
+}
+
+function ffScrollActiveSidebarItem() {
+    const activeItem = document.querySelector('#m_aside_left .m-menu__item--active');
+    if (activeItem && typeof activeItem.scrollIntoView === 'function') {
+        try { activeItem.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+    }
+}
+
 function ffInjectTopbarToggle() {
+    ffEnsureBrandLogoLabel();
+    ffScrollActiveSidebarItem();
     if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
     if (isLoginOrLoggedOutPage()) return;
     cacheSidebarMarksUrl();
@@ -395,21 +437,24 @@ function ffInjectTopbarToggle() {
 
     const wrapper = document.createElement('li');
     wrapper.id = 'ff-topbar-controls';
-    wrapper.style.cssText = [
-        'display:flex', 'align-items:center', 'gap:8px',
-        'padding:0 10px', 'list-style:none'
-    ].join(';');
+    wrapper.className = 'm-nav__item ff-topbar-controls';
 
     // ── UI Toggle (ReFlex on / Original off) ────────────────────────────
-    const sw = document.createElement('div');
+    const sw = document.createElement('button');
+    sw.type = 'button';
     sw.className = 'ff-switch' + (ffUIEnabled ? ' on' : '');
     sw.title = ffUIEnabled ? 'Switch to Original UI' : 'Switch to ReFlex UI';
+    sw.setAttribute('role', 'switch');
+    sw.setAttribute('aria-checked', String(ffUIEnabled));
+    sw.setAttribute('aria-label', sw.title);
     const iconUrl = chrome.runtime.getURL('reflex-icon-24.png');
-    sw.innerHTML = `<div class="ff-switch-thumb"><img src="${iconUrl}" width="10" height="10" alt="R"></div>`;
+    sw.innerHTML = `<span class="ff-switch-thumb"><img src="${iconUrl}" width="10" height="10" alt=""></span>`;
     sw.addEventListener('click', () => {
         ffUIEnabled = !ffUIEnabled;
         sw.classList.toggle('on', ffUIEnabled);
         sw.title = ffUIEnabled ? 'Switch to Original UI' : 'Switch to ReFlex UI';
+        sw.setAttribute('aria-checked', String(ffUIEnabled));
+        sw.setAttribute('aria-label', sw.title);
         
         localStorage.setItem('ff_ui_enabled', ffUIEnabled);
         
@@ -447,17 +492,24 @@ function ffInjectTopbarToggle() {
         }
     });
 
-    // ── Theme Toggle (☀️ / 🌙) ───────────────────────────────────────────
+    // ── Theme Toggle (Sun / Moon SVG) ────────────────────────────────────
     const isDark = document.documentElement.classList.contains('ff-dark');
-    const themeBtn = document.createElement('div');
+    const themeBtn = document.createElement('button');
+    themeBtn.type = 'button';
     themeBtn.className = 'ff-theme-switch' + (isDark ? ' dark' : '');
     themeBtn.title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
-    themeBtn.innerHTML = `<span class="ff-theme-icon">${isDark ? '☀️' : '🌙'}</span>`;
+    themeBtn.setAttribute('aria-label', themeBtn.title);
+    themeBtn.innerHTML = `<span class="ff-theme-icon" aria-hidden="true">${getThemeIconSvg(isDark)}</span>`;
     themeBtn.addEventListener('click', () => {
         ffToggleTheme();
     });
 
+    const swLabel = document.createElement('span');
+    swLabel.className = 'ff-switch-label';
+    swLabel.textContent = 'ReFlex';
+    swLabel.setAttribute('aria-hidden', 'true');
 
+    wrapper.appendChild(swLabel);
     wrapper.appendChild(sw);
     wrapper.appendChild(themeBtn);
     nav.prepend(wrapper);
@@ -473,11 +525,13 @@ function ffInjectLoginToggle() {
     if (document.getElementById('ff-login-theme-toggle')) return;
 
     const isDark = document.documentElement.classList.contains('ff-dark');
-    const themeBtn = document.createElement('div');
+    const themeBtn = document.createElement('button');
+    themeBtn.type = 'button';
     themeBtn.id = 'ff-login-theme-toggle';
     themeBtn.className = 'ff-theme-switch ff-login-theme-switch' + (isDark ? ' dark' : '');
     themeBtn.title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
-    themeBtn.innerHTML = `<span class="ff-theme-icon">${isDark ? '☀️' : '🌙'}</span>`;
+    themeBtn.setAttribute('aria-label', themeBtn.title);
+    themeBtn.innerHTML = `<span class="ff-theme-icon" aria-hidden="true">${getThemeIconSvg(isDark)}</span>`;
     
     themeBtn.addEventListener('click', () => {
         ffToggleTheme();
@@ -811,6 +865,16 @@ function gradeStyle(grade) {
     return GRADE_COLOURS[g] || { bg: 'rgba(100,116,139,0.1)', border: 'rgba(100,116,139,0.25)', text: '#475569' };
 }
 
+function getGradeTierKey(grade) {
+    const g = (grade || '').toUpperCase().trim();
+    if (g === 'A+' || g === 'A' || g === 'A-') return 'a';
+    if (g === 'B+' || g === 'B' || g === 'B-') return 'b';
+    if (g === 'C+' || g === 'C' || g === 'C-') return 'c';
+    if (g === 'D+' || g === 'D' || g === 'F' || g === 'U') return 'd';
+    if (g === 'S') return 's';
+    return 'i';
+}
+
 // Non-GPA grades — excluded from SGPA/CGPA calculation (pass/fail, non-credit, incomplete, withdrawn)
 const NON_GPA_GRADES = new Set(['-', 'I', 'W', 'NC', 'S', 'U']);
 
@@ -883,7 +947,9 @@ function mountRoot() {
     if (root) root.remove();
     root = document.createElement('div');
     root.id = 'ff-root';
-    const content = document.querySelector('.m-content, #m-content, .m-body');
+    // Check each selector separately: .m-body is an ancestor of .m-content, so a
+    // combined selector would match .m-body first and leave native content beside #ff-root.
+    const content = document.querySelector('.m-content') || document.querySelector('#m-content') || document.querySelector('.m-body');
     if (content) content.prepend(root);
     else document.body.appendChild(root);
     return root;
@@ -896,6 +962,16 @@ function hideNative() {
             el.style.display = 'none';
         }
     });
+    // Native semester <select> (Marks/Attendance) sits outside .m-portlet. Hide its
+    // wrapper but keep the select in the DOM so form submission still works.
+    const sem = document.querySelector('select#SemId');
+    const semWrap = sem && (sem.closest('.row') || sem.closest('form'));
+    const existingRoot = document.getElementById('ff-root');
+    const contentHost = document.querySelector('.m-content') || document.querySelector('#m-content') || document.querySelector('.m-body');
+    if (semWrap && !semWrap.closest('#ff-root') && (!existingRoot || !semWrap.contains(existingRoot)) && (!contentHost || !semWrap.contains(contentHost))) {
+        semWrap.dataset.ffHidden = '1';
+        semWrap.style.display = 'none';
+    }
 }
 
 // Credit-hour & CGPA baseline caches for attendance & GPA planner
@@ -1187,6 +1263,17 @@ window.ffTearDownMarks = function() {
         document.removeEventListener('click', _semDropdownCloseHandler);
         _semDropdownCloseHandler = null;
     }
+    if (_overlayEscapeHandler) {
+        document.removeEventListener('keydown', _overlayEscapeHandler);
+        _overlayEscapeHandler = null;
+    }
+    closeActiveCustomSelect(false);
+    if (window._ffGpaThemeHandler) {
+        window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
+        window._ffGpaThemeHandler = null;
+    }
+    document.getElementById('ff-gpa-backdrop')?.remove();
+    _gpaSidebarOpen = false;
     if (window.ffTearDownTutorial) {
         window.ffTearDownTutorial();
     }
@@ -1500,6 +1587,17 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         document.removeEventListener('click', _semDropdownCloseHandler);
         _semDropdownCloseHandler = null;
     }
+    if (_overlayEscapeHandler) {
+        document.removeEventListener('keydown', _overlayEscapeHandler);
+        _overlayEscapeHandler = null;
+    }
+    closeActiveCustomSelect(false);
+    if (window._ffGpaThemeHandler) {
+        window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
+        window._ffGpaThemeHandler = null;
+    }
+    document.getElementById('ff-gpa-backdrop')?.remove();
+    _gpaSidebarOpen = false;
 
     hideNative();
 
@@ -1536,6 +1634,19 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         });
     }
 
+    // ─ Inline Updates Anchor & Popover ────────────────────────────────
+    const updatesAnchor = document.createElement('div');
+    updatesAnchor.className = 'ff-updates-anchor';
+
+    const updatesBtn = document.createElement('button');
+    updatesBtn.type = 'button';
+    updatesBtn.id = 'ff-updates-trigger-btn';
+    updatesBtn.className = 'ff-header-action-btn ff-updates-trigger-btn';
+    updatesBtn.setAttribute('aria-expanded', options.drawerOpen ? 'true' : 'false');
+    updatesBtn.setAttribute('aria-haspopup', 'true');
+    updatesBtn.title = 'Recent Marks Updates';
+    updatesBtn.innerHTML = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg><span>Updates</span><span class="ff-updates-count-badge${recentUpdates.length === 0 ? ' is-zero' : ''}">${recentUpdates.length}</span>`;
+
     const drawer = document.createElement('div');
     drawer.className = 'ff-updates-drawer';
     
@@ -1564,7 +1675,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             }
             
             updatesHtml += `
-                <div class="ff-updates-drawer-row" data-course-idx="${upd.courseIdx}" data-sem-id="${esc(upd.semId)}" data-cat-name="${esc(upd.catName)}" data-item-label="${esc(upd.item.label)}">
+                <div class="ff-updates-drawer-row" role="button" tabindex="0" data-course-idx="${upd.courseIdx}" data-sem-id="${esc(upd.semId)}" data-cat-name="${esc(upd.catName)}" data-item-label="${esc(upd.item.label)}">
                     <div class="ff-updates-drawer-row-left">
                         <span class="ff-updates-drawer-row-course">${esc(upd.courseCode)}</span>
                         ${semBadgeHtml}
@@ -1573,7 +1684,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                     <div class="ff-updates-drawer-row-right" style="display: flex; align-items: center; gap: 8px;">
                         <span class="ff-updates-drawer-row-score">${esc(String(obtainedStr))} / ${esc(String(upd.item.total))}</span>
                         <span class="${badgeClass}">${upd.type}</span>
-                        <button class="ff-mark-read-btn" data-course-key="${esc(upd.courseKey)}" data-queue-string="${esc(upd.queueString)}" title="Mark as Read" style="background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0 4px; font-weight: bold; font-size: 14px; transition: color 0.2s;">✓</button>
+                        <button type="button" class="ff-mark-read-btn" data-course-key="${esc(upd.courseKey)}" data-queue-string="${esc(upd.queueString)}" title="Mark as Read" aria-label="Mark as read">✓</button>
                     </div>
                 </div>
             `;
@@ -1587,28 +1698,20 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         `;
     }
 
-    const tabText = recentUpdates.length > 0 
-        ? `${recentUpdates.length} Update${recentUpdates.length > 1 ? 's' : ''}`
-        : 'No Updates';
-
     drawer.innerHTML = `
         <div class="ff-updates-drawer-content">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                <h4 style="margin: 0;">🔔 Recent Updates</h4>
-                ${recentUpdates.length > 0 ? `<button id="ff-mark-all-read" style="background: none; border: 1px solid var(--border-color); color: var(--text-muted); padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; transition: all 0.2s;">Mark All ✓</button>` : ''}
+                <h3 style="margin: 0;"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg> Recent Updates</h3>
+                ${recentUpdates.length > 0 ? `<button type="button" id="ff-mark-all-read">Mark All ✓</button>` : ''}
             </div>
             <div class="ff-updates-list">
                 ${updatesHtml}
             </div>
         </div>
-        <div class="ff-updates-pull-tab">
-            <span class="ff-pull-tab-icon">🔔</span>
-            <span class="ff-pull-tab-text">${tabText}</span>
-            <span class="ff-pull-tab-arrow">▼</span>
-        </div>
     `;
 
-    root.appendChild(drawer);
+    updatesAnchor.appendChild(updatesBtn);
+    updatesAnchor.appendChild(drawer);
 
     // ─ Mark As Read Listeners ──────────────────────────────────────────
     const markAllBtn = drawer.querySelector('#ff-mark-all-read');
@@ -1636,7 +1739,11 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                     <span>No new updates. All your grades are up-to-date!</span>
                 </div>
             `;
-            drawer.querySelector('.ff-pull-tab-text').textContent = 'No Updates';
+            const badgeEl = updatesBtn.querySelector('.ff-updates-count-badge');
+            if (badgeEl) {
+                badgeEl.textContent = '0';
+                badgeEl.classList.add('is-zero');
+            }
             markAllBtn.remove(); // hide the Mark All button
         });
     }
@@ -1666,6 +1773,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             const list = drawer.querySelector('.ff-updates-list');
             const remainingRows = list.querySelectorAll('.ff-updates-drawer-row').length;
             
+            const badgeEl = updatesBtn.querySelector('.ff-updates-count-badge');
             if (remainingRows === 0) {
                 list.innerHTML = `
                     <div class="ff-updates-empty">
@@ -1673,28 +1781,38 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                         <span>No new updates. All your grades are up-to-date!</span>
                     </div>
                 `;
-                drawer.querySelector('.ff-pull-tab-text').textContent = 'No Updates';
+                if (badgeEl) {
+                    badgeEl.textContent = '0';
+                    badgeEl.classList.add('is-zero');
+                }
                 if (markAllBtn) markAllBtn.remove();
-            } else {
-                drawer.querySelector('.ff-pull-tab-text').textContent = remainingRows + (remainingRows > 1 ? ' Updates' : ' Update');
+            } else if (badgeEl) {
+                badgeEl.textContent = String(remainingRows);
+                badgeEl.classList.remove('is-zero');
             }
         });
     });
 
-    // Toggle drawer open/close
-    const pullTab = drawer.querySelector('.ff-updates-pull-tab');
-    pullTab.addEventListener('click', (e) => {
+    // Toggle updates popover open/close
+    let semDropdownCloseFn = null;
+    const syncUpdatesOpen = (isOpen) => {
+        if (isOpen && semDropdownCloseFn) semDropdownCloseFn();
+        drawer.classList.toggle('open', isOpen);
+        updatesBtn.classList.toggle('open', isOpen);
+        updatesBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    };
+    updatesBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        drawer.classList.toggle('open');
+        syncUpdatesOpen(!drawer.classList.contains('open'));
     });
     
     // Restore preserved state
-    if (options.drawerOpen) drawer.classList.add('open');
+    if (options.drawerOpen) syncUpdatesOpen(true);
 
     // Click outside closes drawer
     _outsideClickHandler = (e) => {
-        if (!drawer.contains(e.target) && drawer.classList.contains('open')) {
-            drawer.classList.remove('open');
+        if (!updatesAnchor.contains(e.target) && drawer.classList.contains('open')) {
+            syncUpdatesOpen(false);
         }
     };
     document.addEventListener('click', _outsideClickHandler);
@@ -1719,7 +1837,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                         if (typeof window.$ !== 'undefined') window.$(nativeSelect).trigger('change');
                         else form.submit();
                         
-                        drawer.classList.remove('open');
+                        syncUpdatesOpen(false);
                         return; // Let the page reload
                     }
                 }
@@ -1746,7 +1864,14 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                 }
 
                 // 3. Close drawer
-                drawer.classList.remove('open');
+                syncUpdatesOpen(false);
+            });
+            row.addEventListener('keydown', (e) => {
+                if (e.target.closest('.ff-mark-read-btn')) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    row.click();
+                }
             });
         });
     }
@@ -1755,10 +1880,14 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
     const header = document.createElement('div');
     header.className = 'ff-header';
     
+    const headerBar = document.createElement('div');
+    headerBar.className = 'ff-header-bar';
+
     const titleWrapper = document.createElement('div');
-    titleWrapper.style.display = 'flex';
-    titleWrapper.style.alignItems = 'center';
-    titleWrapper.style.gap = '20px';
+    titleWrapper.className = 'ff-header-left';
+
+    const actionsWrapper = document.createElement('div');
+    actionsWrapper.className = 'ff-header-actions';
     
     const title = document.createElement('h2');
     title.innerHTML = `Marks`;
@@ -1773,22 +1902,37 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         semWrapper.className = 'ff-semester-wrapper';
 
         const currentSemName = semesterInfo.selectedName || semesterInfo.options[0]?.name || 'Current';
-        const semBtn = document.createElement('div');
+        const semBtn = document.createElement('button');
+        semBtn.type = 'button';
         semBtn.className = 'ff-semester-selector';
-        semBtn.innerHTML = `<span>${esc(currentSemName)}</span><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+        semBtn.setAttribute('aria-haspopup', 'listbox');
+        semBtn.setAttribute('aria-expanded', 'false');
+        semBtn.innerHTML = `<span>${esc(currentSemName)}</span><svg class="ff-semester-chevron" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
 
         const dropdown = document.createElement('div');
         dropdown.className = 'ff-semester-dropdown';
+        dropdown.setAttribute('role', 'listbox');
         semesterDropdownEl = dropdown;
 
+        const syncSemOpen = (isOpen) => {
+            if (isOpen) syncUpdatesOpen(false);
+            dropdown.classList.toggle('open', isOpen);
+            semBtn.classList.toggle('open', isOpen);
+            semBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        };
+        semDropdownCloseFn = () => syncSemOpen(false);
+
         semesterInfo.options.forEach(opt => {
-            const item = document.createElement('div');
-            item.className = 'ff-semester-option' + (opt.id === semesterInfo.selectedId ? ' active' : '');
+            const isSelected = opt.id === semesterInfo.selectedId;
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'ff-semester-option' + (isSelected ? ' active' : '');
+            item.setAttribute('role', 'option');
+            item.setAttribute('aria-selected', isSelected ? 'true' : 'false');
             item.textContent = opt.name;
             item.addEventListener('click', () => {
                 if (opt.id === semesterInfo.selectedId) {
-                    dropdown.classList.remove('open');
-                    semBtn.classList.remove('open');
+                    syncSemOpen(false);
                     return;
                 }
                 
@@ -1798,8 +1942,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                 const nativeSelect = document.querySelector('select#SemId');
                 const form = nativeSelect?.closest('form');
                 if (nativeSelect && form) {
-                    dropdown.classList.remove('open');
-                    semBtn.classList.remove('open');
+                    syncSemOpen(false);
                     
                     // Show loading on the button
                     const titleNode = semBtn.querySelector('span');
@@ -1816,8 +1959,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
 
         semBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            dropdown.classList.toggle('open');
-            semBtn.classList.toggle('open');
+            syncSemOpen(!dropdown.classList.contains('open'));
         });
 
         semWrapper.appendChild(semBtn);
@@ -1832,28 +1974,55 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
     if (semesterDropdownEl) {
         _semDropdownCloseHandler = (e) => {
             if (!semesterDropdownEl.parentNode?.contains(e.target)) {
-                semesterDropdownEl.classList.remove('open');
-                const semBtn = document.querySelector('.ff-semester-selector');
-                if (semBtn) semBtn.classList.remove('open');
+                if (semDropdownCloseFn) semDropdownCloseFn();
+                else {
+                    semesterDropdownEl.classList.remove('open');
+                    const semBtn = document.querySelector('.ff-semester-selector');
+                    if (semBtn) {
+                        semBtn.classList.remove('open');
+                        semBtn.setAttribute('aria-expanded', 'false');
+                    }
+                }
             }
         };
         document.addEventListener('click', _semDropdownCloseHandler);
     }
 
-    const syncBtn = document.createElement('div');
+    _overlayEscapeHandler = (e) => {
+        if (e.key !== 'Escape') return;
+        if (_activeCustomSelect) {
+            e.preventDefault();
+            closeActiveCustomSelect(true);
+            return;
+        }
+        const gpaSidebar = document.getElementById('ff-gpa-sidebar');
+        if (_gpaSidebarOpen && gpaSidebar) {
+            e.preventDefault();
+            if (window.ffCloseGpaPlanner) window.ffCloseGpaPlanner(true);
+            return;
+        }
+        if (drawer.classList.contains('open')) {
+            e.preventDefault();
+            syncUpdatesOpen(false);
+            updatesBtn.focus();
+            return;
+        }
+        if (semesterDropdownEl && semesterDropdownEl.classList.contains('open')) {
+            e.preventDefault();
+            if (semDropdownCloseFn) semDropdownCloseFn();
+            const semBtnEl = document.querySelector('.ff-semester-selector');
+            if (semBtnEl) semBtnEl.focus();
+        }
+    };
+    document.addEventListener('keydown', _overlayEscapeHandler);
+
+    const syncBtn = document.createElement('button');
+    syncBtn.type = 'button';
     syncBtn.id = 'ff-sync-marks-btn';
+    syncBtn.className = 'ff-header-action-btn';
     syncBtn.title = 'Sync Marks';
-    syncBtn.style.cssText = 'cursor: pointer; height: 32px; padding: 0 12px; border-radius: 6px; background: var(--card-bg); display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--border-color); color: var(--text-muted); font-size: 13px; font-weight: 500; transition: all 0.2s;';
     syncBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition: transform 0.4s;"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg><span>Sync marks</span>`;
-    
-    syncBtn.addEventListener('mouseover', () => {
-        syncBtn.style.borderColor = 'var(--text-color)';
-        syncBtn.style.color = 'var(--text-color)';
-    });
-    syncBtn.addEventListener('mouseout', () => {
-        syncBtn.style.borderColor = 'var(--border-color)';
-        syncBtn.style.color = 'var(--text-muted)';
-    });
+
     syncBtn.addEventListener('click', () => {
         if (syncBtn.style.pointerEvents === 'none') return;
         syncBtn.style.pointerEvents = 'none';
@@ -1865,28 +2034,24 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             chrome.runtime.sendMessage({ action: 'syncSpecificSemester', semId: window._ffCurrentSemesterId || 'unknown' }).catch(()=>{});
         } catch(e) {}
     });
-    
-    const gpaBtn = document.createElement('div');
+
+    const gpaBtn = document.createElement('button');
+    gpaBtn.type = 'button';
     gpaBtn.id = 'ff-gpa-planner-btn';
+    gpaBtn.className = 'ff-header-action-btn';
     gpaBtn.title = 'GPA Planner';
-    gpaBtn.style.cssText = 'cursor: pointer; height: 32px; padding: 0 12px; border-radius: 6px; background: var(--card-bg); display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--border-color); color: var(--text-muted); font-size: 13px; font-weight: 500; transition: all 0.2s;';
     gpaBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg><span>GPA Planner</span>`;
-    
-    gpaBtn.addEventListener('mouseover', () => {
-        gpaBtn.style.borderColor = 'var(--text-color)';
-        gpaBtn.style.color = 'var(--text-color)';
-    });
-    gpaBtn.addEventListener('mouseout', () => {
-        gpaBtn.style.borderColor = 'var(--border-color)';
-        gpaBtn.style.color = 'var(--text-muted)';
-    });
+
     gpaBtn.addEventListener('click', () => {
         if (window.ffToggleGpaPlanner) window.ffToggleGpaPlanner(marksData);
     });
 
-    titleWrapper.appendChild(syncBtn);
-    titleWrapper.appendChild(gpaBtn);
-    header.appendChild(titleWrapper);
+    actionsWrapper.appendChild(syncBtn);
+    actionsWrapper.appendChild(gpaBtn);
+    actionsWrapper.appendChild(updatesAnchor);
+    headerBar.appendChild(titleWrapper);
+    headerBar.appendChild(actionsWrapper);
+    header.appendChild(headerBar);
     
     root.appendChild(header);
 
@@ -1967,6 +2132,23 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
     // ─ Course tabs ────────────────────────────────────────────────────
     const tabBar = document.createElement('div');
     tabBar.className = 'ff-course-tabs';
+    tabBar.setAttribute('role', 'tablist');
+    tabBar.setAttribute('aria-label', 'Courses');
+    tabBar.addEventListener('keydown', (e) => {
+        const tabs = Array.from(tabBar.querySelectorAll('.ff-tab'));
+        const cur = tabs.indexOf(document.activeElement);
+        if (cur === -1 || tabs.length === 0) return;
+        let next = -1;
+        if (e.key === 'ArrowRight') next = (cur + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') next = (cur - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = tabs.length - 1;
+        if (next >= 0) {
+            e.preventDefault();
+            tabs[next].focus();
+            tabs[next].click();
+        }
+    });
     header.appendChild(tabBar);
 
     let activeCourse = options.activeCourseIdx || 0;
@@ -1997,15 +2179,22 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         let { totalAvgObtained, avgGradedWeight, classAvgPct } = stats;
         const tier = pctToGrade(overallPct);
 
-        const tab = document.createElement('div');
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-selected', idx === activeCourse ? 'true' : 'false');
         tab.className = 'ff-tab' + (idx === activeCourse ? ' active' : '') + (isFullyGraded ? ' ff-tab-golden' : '');
         tab.innerHTML = `
             <span class="ff-tab-code">${esc(code)}</span>
             <span class="ff-tab-name">${esc(displayName)}</span>
         `;
         tab.addEventListener('click', () => {
-            tabBar.querySelectorAll('.ff-tab').forEach(t => t.classList.remove('active'));
+            tabBar.querySelectorAll('.ff-tab').forEach(t => {
+                t.classList.remove('active');
+                t.setAttribute('aria-selected', 'false');
+            });
             tab.classList.add('active');
+            tab.setAttribute('aria-selected', 'true');
             panels.forEach((p, i) => p.style.display = i === idx ? '' : 'none');
             activeCourse = idx;
         });
@@ -2056,7 +2245,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             <div class="ff-big-score-row">
                 <div class="ff-big-score">
                     ${overallPct.toFixed(2)}%
-                    <span class="ff-gpa-badge" style="background:${gs.bg};border-color:${gs.border};color:${gs.text}">
+                    <span class="ff-gpa-badge" data-grade-tier="${getGradeTierKey(tier.label)}" style="background:${gs.bg};border-color:${gs.border};color:${gs.text}">
                         ${tier.label} &nbsp;&middot;&nbsp; ${tierGpa} GPA
                     </span>
                 </div>
@@ -2096,7 +2285,9 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         // Animate the bar fill
         requestAnimationFrame(() => {
             overallCard.querySelectorAll('.ff-bar-fill[data-pct]').forEach(bar => {
-                setTimeout(() => { bar.style.width = bar.dataset.pct + '%'; }, 80);
+                setTimeout(() => {
+                    bar.style.width = `${Math.min(parseFloat(bar.dataset.pct) || 0, 100).toFixed(1)}%`;
+                }, 80);
             });
         });
 
@@ -2128,25 +2319,25 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
 
             const catDiff = hasAvg ? (comparableObtained - comparableAvg) : null;
             const diffSign = catDiff !== null ? (catDiff >= 0 ? '+' : '') : '';
-            const diffColor = catDiff !== null ? (catDiff >= 0 ? '#16a34a' : '#dc2626') : '';
+            const diffClass = catDiff !== null ? (catDiff >= 0 ? 'is-positive' : 'is-negative') : '';
 
             const card = document.createElement('div');
             card.className = 'ff-card' + (isBelow ? ' ff-alert' : '');
 
             card.innerHTML = `
                 <div class="ff-card-top-row">
-                    <span style="font-size:0.78rem;font-weight:600;color:#94a3b8;">${catTotalWeight.toFixed(1)}% of overall</span>
-                    ${catDiff !== null ? `<span style="font-size:0.85rem;font-weight:700;color:${diffColor};background:${catDiff>=0?'rgba(22,163,74,0.1)':'rgba(220,38,38,0.1)'};padding:3px 10px;border-radius:20px;">${diffSign}${catDiff.toFixed(2)}</span>` : ''}
+                    <span class="ff-card-weight-meta">${catTotalWeight.toFixed(1)}% of overall</span>
+                    ${catDiff !== null ? `<span class="ff-card-diff ${diffClass}" title="Raw marks difference vs class average">${diffSign}${catDiff.toFixed(2)} vs avg</span>` : ''}
                 </div>
                 <p class="ff-cat-title">${esc(cat.name)}</p>
                 <div class="ff-card-scores">
-                    <div class="ff-score-col ff-my-score-col" style="cursor:pointer; user-select:none;" title="Click to toggle between marks and weightage">
-                        <span class="ff-score-label">MY SCORE</span>
+                    <div class="ff-score-col ff-my-score-col" role="button" tabindex="0" style="cursor:pointer; user-select:none;" title="Click to toggle between marks and weightage">
+                        <span class="ff-score-label">MY SCORE <span class="ff-swap-cue" aria-hidden="true">⇄</span></span>
                         <span class="ff-score ff-my-score-val" style="transition: opacity 0.15s ease-in-out;">${catObtained.toFixed(2)} / ${catTotal.toFixed(2)}</span>
                     </div>
                     ${hasAvg ? `
-                    <div class="ff-score-col right ff-avg-score-col" style="cursor:pointer; user-select:none;" title="Click to toggle between marks and weightage">
-                        <span class="ff-score-label">CLASS AVG</span>
+                    <div class="ff-score-col right ff-avg-score-col" role="button" tabindex="0" style="cursor:pointer; user-select:none;" title="Click to toggle between marks and weightage">
+                        <span class="ff-score-label">CLASS AVG <span class="ff-swap-cue" aria-hidden="true">⇄</span></span>
                         <span class="ff-score-avg ff-avg-score-val" style="transition: opacity 0.15s ease-in-out;">${catAvgObtained.toFixed(2)} / ${catAvgTotal.toFixed(2)}</span>
                     </div>` : ''}
                 </div>
@@ -2166,6 +2357,9 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                         myScoreVal.style.opacity = '1';
                     }, 150);
                 });
+                myScoreCol.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); myScoreCol.click(); }
+                });
             }
 
             if (hasAvg) {
@@ -2182,6 +2376,9 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                                 : `${catAvgObtained.toFixed(2)} / ${catAvgTotal.toFixed(2)}`;
                             avgScoreVal.style.opacity = '1';
                         }, 150);
+                    });
+                    avgScoreCol.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); avgScoreCol.click(); }
                     });
                 }
             }
@@ -2224,14 +2421,14 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                     : `Contributes ${item.weight}% to final grade`;
 
                 row.innerHTML = `
-                    <span class="ff-item-label" style="display: flex; align-items: center; flex: 1; min-width: 120px;">
+                    <span class="ff-item-label ff-item-label-cell">
                         ${isItemBelow ? '<i class="ff-warn-icon">!</i>' : ''}
                         ${badge}${esc(itemName)}
                     </span>
-                    <span class="ff-item-weightage" title="${esc(wtTitle)}" style="flex: 0 0 35px; text-align: center;">${esc(String(item.weight))}%</span>
-                    <span class="ff-item-val" style="flex: 0 0 65px; text-align: right;">${esc(String(obtainedStr))} / ${esc(String(item.total))}</span>
-                    <span class="ff-item-avg" style="flex: 0 0 55px; text-align: right;">${item.avg !== null && item.avg !== undefined ? `avg ${esc(String(item.avg.toFixed ? item.avg.toFixed(1) : item.avg))}` : ''}</span>
-                    <span style="flex: 0 0 100px; text-align: right;">${minMaxHtml}</span>
+                    <span class="ff-item-weightage ff-item-weightage-cell" title="${esc(wtTitle)}">${esc(String(item.weight))}%</span>
+                    <span class="ff-item-val ff-item-val-cell">${esc(String(obtainedStr))} / ${esc(String(item.total))}</span>
+                    <span class="ff-item-avg ff-item-avg-cell">${item.avg !== null && item.avg !== undefined ? `avg ${esc(String(item.avg.toFixed ? item.avg.toFixed(1) : item.avg))}` : ''}</span>
+                    <span class="ff-item-minmax-cell">${minMaxHtml}</span>
                 `;
                 itemsTable.appendChild(row);
             });
@@ -2255,18 +2452,16 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             const stdStr = gt.stdDev !== null ? gt.stdDev : '-';
             
             gtCard.innerHTML = `
-                <div class="ff-gt-header" style="color: #fbbf24; border-bottom-color: rgba(251,191,36,0.15);">Grand Final Marks</div>
+                <div class="ff-gt-header">Grand Final Marks</div>
                 <div class="ff-gt-grid">
                     <div class="ff-gt-stat"><span class="ff-gt-label">TOTAL</span><span class="ff-gt-val">${esc(String(totalStr))}</span></div>
-                    <div class="ff-gt-stat"><span class="ff-gt-label">OBTAINED</span><span class="ff-gt-val ff-gt-highlight" style="color: #fbbf24;">${esc(String(obtStr))}</span></div>
+                    <div class="ff-gt-stat"><span class="ff-gt-label">OBTAINED</span><span class="ff-gt-val ff-gt-highlight">${esc(String(obtStr))}</span></div>
                     <div class="ff-gt-stat"><span class="ff-gt-label">CLASS AVG</span><span class="ff-gt-val">${esc(String(avgStr))}</span></div>
                     <div class="ff-gt-stat"><span class="ff-gt-label">MIN</span><span class="ff-gt-val">${esc(String(minStr))}</span></div>
                     <div class="ff-gt-stat"><span class="ff-gt-label">MAX</span><span class="ff-gt-val">${esc(String(maxStr))}</span></div>
                     <div class="ff-gt-stat"><span class="ff-gt-label">STD DEV</span><span class="ff-gt-val">${esc(String(stdStr))}</span></div>
                 </div>
             `;
-            // Add golden styling natively
-            gtCard.style.cssText = "background: linear-gradient(145deg, rgba(39, 33, 21, 0.6) 0%, rgba(23, 18, 8, 0.4) 100%); border: 1px solid rgba(251, 191, 36, 0.3); box-shadow: 0 4px 20px -2px rgba(251, 191, 36, 0.08);";
             
             panel.appendChild(gtCard);
         }
@@ -2340,7 +2535,6 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
             gtCard = document.createElement('div');
             gtCard.className = 'ff-grand-total-card';
             gtCard.dataset.courseName = course.courseName;
-            gtCard.style.cssText = "background: linear-gradient(145deg, rgba(39, 33, 21, 0.6) 0%, rgba(23, 18, 8, 0.4) 100%); border: 1px solid rgba(251, 191, 36, 0.3); box-shadow: 0 4px 20px -2px rgba(251, 191, 36, 0.08);";
             panel.appendChild(gtCard);
         }
         
@@ -2353,10 +2547,10 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
         const stdStr = gt.stdDev !== null ? gt.stdDev : '-';
         
         gtCard.innerHTML = `
-            <div class="ff-gt-header" style="color: #fbbf24; border-bottom-color: rgba(251,191,36,0.15);">Grand Final Marks</div>
+            <div class="ff-gt-header">Grand Final Marks</div>
             <div class="ff-gt-grid">
                 <div class="ff-gt-stat"><span class="ff-gt-label">TOTAL</span><span class="ff-gt-val">${esc(String(totalStr))}</span></div>
-                <div class="ff-gt-stat"><span class="ff-gt-label">OBTAINED</span><span class="ff-gt-val ff-gt-highlight" style="color: #fbbf24;">${esc(String(obtStr))}</span></div>
+                <div class="ff-gt-stat"><span class="ff-gt-label">OBTAINED</span><span class="ff-gt-val ff-gt-highlight">${esc(String(obtStr))}</span></div>
                 <div class="ff-gt-stat"><span class="ff-gt-label">CLASS AVG</span><span class="ff-gt-val">${esc(String(avgStr))}</span></div>
                 <div class="ff-gt-stat"><span class="ff-gt-label">MIN</span><span class="ff-gt-val">${esc(String(minStr))}</span></div>
                 <div class="ff-gt-stat"><span class="ff-gt-label">MAX</span><span class="ff-gt-val">${esc(String(maxStr))}</span></div>
@@ -2388,6 +2582,7 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
             }
             const badge = bigScore.querySelector('.ff-gpa-badge');
             if (badge) {
+                badge.dataset.gradeTier = getGradeTierKey(tier.label);
                 badge.style.background = gs.bg;
                 badge.style.borderColor = gs.border;
                 badge.style.color = gs.text;
@@ -2397,7 +2592,7 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
         
         // Update bar fill
         const barFill = panel.querySelector('.ff-bar-fill');
-        if (barFill) barFill.style.width = Math.min(overallPct, 100).toFixed(1) + '%';
+        if (barFill) barFill.style.width = `${Math.min(overallPct, 100).toFixed(1)}%`;
         
         // Update "me" pointer
         const ptrMe = panel.querySelector('.ff-ptr-me');
@@ -2447,6 +2642,258 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
 };
 
 // ── GPA Projection Row ──────────────────────────────────────────────────
+// ── Shared Custom Select Dropdown (matches Marks/Attendance selector) ───────
+function closeActiveCustomSelect(restoreFocus = false) {
+    if (!_activeCustomSelect) return;
+    const state = _activeCustomSelect;
+    _activeCustomSelect = null;
+
+    document.removeEventListener('click', state.onOutsideClick);
+    window.removeEventListener('resize', state.onResize);
+    window.removeEventListener('scroll', state.onWindowScroll);
+    document.removeEventListener('keydown', state.onMenuKeydown);
+    if (state.scrollContainer && state.onScroll) {
+        state.scrollContainer.removeEventListener('scroll', state.onScroll);
+    }
+    if (state.drawerEl && state.onDrawerTransitionEnd) {
+        state.drawerEl.removeEventListener('transitionend', state.onDrawerTransitionEnd);
+    }
+
+    if (state.trigger) {
+        state.trigger.classList.remove('open');
+        state.trigger.setAttribute('aria-expanded', 'false');
+    }
+    if (state.menu) {
+        state.menu.classList.remove('open');
+        const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduced) {
+            state.menu.remove();
+        } else {
+            setTimeout(() => {
+                if (state.menu && state.menu.isConnected) state.menu.remove();
+            }, 180);
+        }
+    }
+    if (restoreFocus && state.trigger && state.trigger.isConnected) {
+        state.trigger.focus();
+    }
+}
+
+function enhanceCustomSelect(nativeSelect, opts = {}) {
+    if (!nativeSelect) return null;
+    const {
+        triggerClass = '',
+        menuClass = '',
+        align = 'right',
+        minMenuWidth = 136
+    } = opts;
+
+    nativeSelect.style.display = 'none';
+    nativeSelect.setAttribute('aria-hidden', 'true');
+    nativeSelect.tabIndex = -1;
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = ['ff-semester-selector', 'ff-custom-select-trigger', triggerClass].filter(Boolean).join(' ');
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'ff-custom-select-label';
+    trigger.appendChild(labelSpan);
+    trigger.insertAdjacentHTML(
+        'beforeend',
+        '<svg class="ff-semester-chevron" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>'
+    );
+
+    const syncTrigger = (shouldClose = true) => {
+        const selectedOpt = nativeSelect.selectedOptions[0] || Array.from(nativeSelect.options).find(o => !o.hidden) || nativeSelect.options[0];
+        labelSpan.textContent = selectedOpt ? selectedOpt.textContent.trim() : '';
+        trigger.disabled = Boolean(nativeSelect.disabled);
+        trigger.classList.toggle('ff-gpa-select-f', nativeSelect.classList.contains('ff-gpa-select-f'));
+        if (shouldClose && _activeCustomSelect && _activeCustomSelect.nativeSelect === nativeSelect) {
+            closeActiveCustomSelect(false);
+        }
+    };
+
+    const openMenu = (focusTarget = null) => {
+        if (nativeSelect.disabled) return;
+        if (_activeCustomSelect && _activeCustomSelect.nativeSelect === nativeSelect) {
+            closeActiveCustomSelect(false);
+            return;
+        }
+        closeActiveCustomSelect(false);
+
+        const menu = document.createElement('div');
+        menu.className = ['ff-semester-dropdown', 'ff-custom-select-menu', menuClass].filter(Boolean).join(' ');
+        menu.setAttribute('role', 'listbox');
+        menu.style.position = 'fixed';
+        menu.style.zIndex = '10050';
+
+        const visibleOpts = Array.from(nativeSelect.options).filter(o => !o.hidden);
+        visibleOpts.forEach(opt => {
+            const isSelected = opt.value === nativeSelect.value && !opt.disabled;
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'ff-semester-option' + (isSelected ? ' active' : '') + (opt.disabled ? ' is-disabled' : '');
+            item.setAttribute('role', 'option');
+            item.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+            if (opt.disabled) {
+                item.disabled = true;
+                item.setAttribute('aria-disabled', 'true');
+            }
+            item.textContent = opt.textContent.trim();
+            item.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (opt.disabled) return;
+                nativeSelect.value = opt.value;
+                syncTrigger(false);
+                nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                closeActiveCustomSelect(true);
+            });
+            menu.appendChild(item);
+        });
+
+        document.body.appendChild(menu);
+
+        const positionMenu = () => {
+            const rect = trigger.getBoundingClientRect();
+            const menuW = Math.max(rect.width, minMenuWidth);
+            const vpW = document.documentElement.clientWidth || window.innerWidth;
+            const vpH = document.documentElement.clientHeight || window.innerHeight;
+            menu.style.width = menuW + 'px';
+            menu.style.minWidth = menuW + 'px';
+
+            const left = align === 'right'
+                ? Math.max(8, Math.min(vpW - menuW - 8, rect.right - menuW))
+                : Math.max(8, Math.min(vpW - menuW - 8, rect.left));
+
+            menu.classList.remove('ff-drop-up');
+            const naturalH = Math.min(menu.scrollHeight || 365, 365);
+            const spaceBelow = vpH - rect.bottom - 10;
+            const spaceAbove = rect.top - 10;
+
+            if (spaceBelow < naturalH && spaceAbove > spaceBelow) {
+                const maxH = Math.max(120, Math.min(365, spaceAbove));
+                const usedH = Math.min(naturalH, maxH);
+                menu.style.maxHeight = maxH + 'px';
+                menu.style.top = Math.max(8, rect.top - usedH - 6) + 'px';
+                menu.style.transformOrigin = align === 'right' ? 'bottom right' : 'bottom left';
+                menu.classList.add('ff-drop-up');
+            } else {
+                menu.style.maxHeight = Math.max(120, Math.min(365, spaceBelow)) + 'px';
+                menu.style.top = (rect.bottom + 6) + 'px';
+                menu.style.transformOrigin = align === 'right' ? 'top right' : 'top left';
+            }
+            menu.style.left = left + 'px';
+        };
+
+        positionMenu();
+
+        trigger.classList.add('open');
+        trigger.setAttribute('aria-expanded', 'true');
+
+        const scrollContainer = trigger.closest('.ff-gpa-list');
+        const drawerEl = trigger.closest('.ff-gpa-sidebar');
+        const onDrawerTransitionEnd = (e) => {
+            if (e.target === drawerEl && _activeCustomSelect && _activeCustomSelect.menu === menu) {
+                positionMenu();
+            }
+        };
+        const onOutsideClick = (e) => {
+            if (!menu.contains(e.target) && !trigger.contains(e.target)) {
+                closeActiveCustomSelect(false);
+            }
+        };
+        const onResize = () => closeActiveCustomSelect(false);
+        const onWindowScroll = () => closeActiveCustomSelect(false);
+        const onScroll = () => closeActiveCustomSelect(false);
+        const onMenuKeydown = (e) => {
+            const enabled = Array.from(menu.querySelectorAll('.ff-semester-option:not(:disabled)'));
+            if (e.key === 'Tab') {
+                closeActiveCustomSelect(false);
+                return;
+            }
+            if (enabled.length === 0) return;
+            const curIdx = enabled.indexOf(document.activeElement);
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                const next = curIdx === -1 ? 0 : (curIdx + 1) % enabled.length;
+                enabled[next].focus();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                const prev = curIdx === -1 ? enabled.length - 1 : (curIdx - 1 + enabled.length) % enabled.length;
+                enabled[prev].focus();
+            } else if (e.key === 'Home') {
+                e.preventDefault();
+                enabled[0].focus();
+            } else if (e.key === 'End') {
+                e.preventDefault();
+                enabled[enabled.length - 1].focus();
+            }
+        };
+
+        _activeCustomSelect = {
+            nativeSelect,
+            trigger,
+            menu,
+            scrollContainer,
+            drawerEl,
+            onDrawerTransitionEnd,
+            onOutsideClick,
+            onResize,
+            onWindowScroll,
+            onScroll,
+            onMenuKeydown
+        };
+
+        document.addEventListener('click', onOutsideClick);
+        window.addEventListener('resize', onResize);
+        window.addEventListener('scroll', onWindowScroll, { passive: true });
+        document.addEventListener('keydown', onMenuKeydown);
+        if (scrollContainer) scrollContainer.addEventListener('scroll', onScroll, { passive: true });
+        if (drawerEl) drawerEl.addEventListener('transitionend', onDrawerTransitionEnd);
+
+        requestAnimationFrame(() => {
+            if (_activeCustomSelect && _activeCustomSelect.menu === menu) {
+                menu.classList.add('open');
+                menu.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
+                if (focusTarget === 'active-or-first') {
+                    const targetEl = menu.querySelector('.ff-semester-option.active:not(:disabled)') || menu.querySelector('.ff-semester-option:not(:disabled)');
+                    if (targetEl) targetEl.focus();
+                } else if (focusTarget === 'last') {
+                    const enabled = menu.querySelectorAll('.ff-semester-option:not(:disabled)');
+                    if (enabled.length > 0) enabled[enabled.length - 1].focus();
+                }
+            }
+        });
+    };
+
+    trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openMenu(null);
+    });
+    trigger.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (!_activeCustomSelect || _activeCustomSelect.nativeSelect !== nativeSelect) {
+                openMenu('active-or-first');
+            }
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!_activeCustomSelect || _activeCustomSelect.nativeSelect !== nativeSelect) {
+                openMenu('last');
+            }
+        }
+    });
+
+    nativeSelect._ffSyncCustomSelect = syncTrigger;
+    nativeSelect._ffCustomTrigger = trigger;
+    nativeSelect.insertAdjacentElement('afterend', trigger);
+    syncTrigger();
+    return trigger;
+}
+
 function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
     const row = document.createElement('div');
     row.className = 'ff-gpa-row';
@@ -2479,11 +2926,20 @@ function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
     row.appendChild(noWeightBadge);
 
     let showWeightage = false;
+    result.setAttribute('role', 'button');
+    result.tabIndex = 0;
     result.style.cursor = 'pointer';
     result.title = 'Click to toggle between percentage and weightage';
     result.addEventListener('click', () => {
         showWeightage = !showWeightage;
         update();
+    });
+    result.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            showWeightage = !showWeightage;
+            update();
+        }
     });
 
     function update() {
@@ -2546,6 +3002,12 @@ function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
         else sel.value = availableTiers[0].pct;
     }
     
+    enhanceCustomSelect(sel, {
+        triggerClass: 'ff-tier-sel-trigger',
+        menuClass: 'ff-tier-sel-menu',
+        align: 'left',
+        minMenuWidth: 132
+    });
     update();
     return row;
 }
@@ -2556,10 +3018,16 @@ function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
 
 let _pdfGenerating = false;
 
-async function triggerTranscriptPrint(sems) {
+async function triggerTranscriptPrint(sems, triggerBtn = null) {
     if (!sems || !Array.isArray(sems) || sems.length === 0) return;
     if (_pdfGenerating) return;
     _pdfGenerating = true;
+    const origHtml = triggerBtn ? triggerBtn.innerHTML : null;
+    if (triggerBtn) {
+        triggerBtn.disabled = true;
+        triggerBtn.classList.add('is-loading');
+        triggerBtn.innerHTML = `<span class="ff-spinner" aria-hidden="true"></span><span>Generating…</span>`;
+    }
 
     try {
         const userName = document.querySelector('.m-topbar .username, .m-topbar [class*="name"]')?.textContent?.trim() || 'Student';
@@ -2616,13 +3084,18 @@ async function triggerTranscriptPrint(sems) {
         }, 10000);
     } catch (e) {
         if (e?.message && e.message.includes('Extension context invalidated')) {
-            alert("ReFlex was updated in the background. Please refresh the page and try again.");
+            ffShowToast('ReFlex was updated in the background. Please refresh the page and try again.', 'error');
             return;
         }
-        console.error("PDF generation failed:", e);
-        alert("PDF generation failed. Check the console for details.");
+        console.error('PDF generation failed:', e);
+        ffShowToast('Could not generate the PDF right now. Please try again.', 'error');
     } finally {
         _pdfGenerating = false;
+        if (triggerBtn && origHtml !== null && triggerBtn.isConnected) {
+            triggerBtn.disabled = false;
+            triggerBtn.classList.remove('is-loading');
+            triggerBtn.innerHTML = origHtml;
+        }
     }
 }
 
@@ -2640,12 +3113,12 @@ function renderTranscriptDashboard(semesters) {
             <h2 style="margin: 0;">Transcript Dashboard</h2>
             <div class="ff-transcript-actions" style="display:${semesters.length === 0 ? 'none' : 'flex'}; gap:12px;">
                 <button id="ff-dl-sem-btn" class="ff-btn ff-btn-outline" title="Download Current Semester PDF">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                    Current Semester
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    <span>Current Semester</span>
                 </button>
                 <button id="ff-dl-all-btn" class="ff-btn ff-btn-primary" title="Download Full Transcript PDF">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                    Full Transcript
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    <span>Full Transcript</span>
                 </button>
             </div>
         </div>
@@ -2675,8 +3148,8 @@ function renderTranscriptDashboard(semesters) {
     setTimeout(() => {
         const dlSemBtn = document.getElementById('ff-dl-sem-btn');
         const dlAllBtn = document.getElementById('ff-dl-all-btn');
-        if (dlSemBtn) dlSemBtn.onclick = () => triggerTranscriptPrint([semesters[currentSemesterIndex]]);
-        if (dlAllBtn) dlAllBtn.onclick = () => triggerTranscriptPrint(semesters);
+        if (dlSemBtn) dlSemBtn.onclick = () => triggerTranscriptPrint([semesters[currentSemesterIndex]], dlSemBtn);
+        if (dlAllBtn) dlAllBtn.onclick = () => triggerTranscriptPrint(semesters, dlAllBtn);
     }, 0);
 
         // Pre-calculate running points, SGPA/CGPA, and credit hours for all semesters
@@ -2745,7 +3218,24 @@ function renderTranscriptDashboard(semesters) {
     // Create Semester Tabs
     const tabsRow = document.createElement('div');
     tabsRow.className = 'ff-course-tabs';
+    tabsRow.setAttribute('role', 'tablist');
+    tabsRow.setAttribute('aria-label', 'Semesters');
     tabsRow.style.marginBottom = '24px';
+    tabsRow.addEventListener('keydown', (e) => {
+        const tabs = Array.from(tabsRow.querySelectorAll('.ff-tab'));
+        const cur = tabs.indexOf(document.activeElement);
+        if (cur === -1 || tabs.length === 0) return;
+        let next = -1;
+        if (e.key === 'ArrowRight') next = (cur + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') next = (cur - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = tabs.length - 1;
+        if (next >= 0) {
+            e.preventDefault();
+            tabs[next].focus();
+            tabs[next].click();
+        }
+    });
     
     // Create the main card that will hold the courses
     const mainCard = document.createElement('div');
@@ -2757,6 +3247,7 @@ function renderTranscriptDashboard(semesters) {
         // Update tabs
         Array.from(tabsRow.children).forEach((tab, i) => {
             tab.classList.toggle('active', i === index);
+            tab.setAttribute('aria-selected', i === index ? 'true' : 'false');
         });
         
         const sem = semesters[index];
@@ -2799,10 +3290,10 @@ function renderTranscriptDashboard(semesters) {
                 }
             }
 
-            let gpaText = '<span style="opacity: 0.5;">N/A</span>';
+            let gpaText = '<span class="ff-subject-gpa-na">N/A</span>';
             const gradeUpper = (c.grade || '').trim().toUpperCase();
             if (isGpaGrade(c.grade, c.remarks, c.type, c)) {
-                gpaText = pts.toFixed(2) + ' <span style="font-size: 0.85rem; opacity: 0.6; font-weight: 600; font-family: \'Inter\', sans-serif;">GPA</span>';
+                gpaText = pts.toFixed(2) + ' <span class="ff-subject-gpa-unit">GPA</span>';
             }
 
             const item = document.createElement('div');
@@ -2818,7 +3309,7 @@ function renderTranscriptDashboard(semesters) {
                 '</div>' +
                 '<div class="ff-tr-right" style="display: flex; align-items: center; gap: 15px;">' +
                     '<span class="ff-subject-gpa">' + gpaText + '</span>' +
-                    '<div class="ff-grade-badge" style="background:' + gs.bg + ';border-color:' + gs.border + ';color:' + gs.text + '">' +
+                    '<div class="ff-grade-badge" data-grade-tier="' + getGradeTierKey(c.grade) + '" style="background:' + gs.bg + ';border-color:' + gs.border + ';color:' + gs.text + '">' +
                         esc(c.grade || '—') +
                     '</div>' +
                 '</div>';
@@ -2832,7 +3323,10 @@ function renderTranscriptDashboard(semesters) {
 
     // Build tabs
     semesters.forEach((sem, i) => {
-        const tab = document.createElement('div');
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-selected', 'false');
         tab.className = 'ff-tab';
         tab.style.flexDirection = 'row';
         tab.style.minWidth = 'auto';
@@ -2862,20 +3356,19 @@ window.ffRunTutorial = function() {
 
     const overlay = document.createElement('div');
     overlay.id = 'ff-tutorial-overlay';
-    overlay.style.cssText = 'position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.85); z-index: 99999; pointer-events: all; transition: opacity 0.3s ease; opacity: 0;';
+    overlay.style.cssText = 'position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.85); z-index: 100000; pointer-events: all; transition: opacity 0.3s ease; opacity: 0;';
     document.body.appendChild(overlay);
 
     const steps = [];
     
-    // Step 1: Updates Drawer
-    const updatesDrawer = document.querySelector('.ff-updates-drawer');
-    if (updatesDrawer) {
+    // Step 1: Updates Popover
+    const updatesTrigger = document.getElementById('ff-updates-trigger-btn') || document.querySelector('.ff-updates-drawer');
+    if (updatesTrigger) {
         steps.push({
-            el: updatesDrawer,
+            el: updatesTrigger,
             title: 'Smart Notifications',
-            text: 'This dropdown tracks all your newly uploaded marks. You never have to click through courses to find what was just graded—it will be highlighted right here!',
-            pos: 'bottom',
-            offsetY: 35
+            text: 'Click here to inspect all newly uploaded marks. You never have to click through courses to find what was just graded—every change is listed right here!',
+            pos: 'bottom'
         });
     }
 
@@ -2958,13 +3451,13 @@ window.ffRunTutorial = function() {
         });
     }
 
-    // Step 7: Extension Popup
+    // Step 7: Topbar Controls & Extension Popup
     const topbarControls = document.getElementById('ff-topbar-controls');
     if (topbarControls) {
         steps.push({
             el: topbarControls,
-            title: 'The ReFlex Extension Menu',
-            text: 'Click the ReFlex icon in your browser toolbar to link your Google Account for live email alerts, toggle the UI, or replay this tutorial. If you love ReFlex, please star us on GitHub!',
+            title: 'Controls & Extension Menu',
+            text: 'Use these topbar switches anytime to toggle the ReFlex UI or Light/Dark mode. Open the ReFlex icon in your browser toolbar for Email Notifications, feedback, and tutorial replay!',
             pos: 'bottom'
         });
     }
@@ -2983,34 +3476,32 @@ window.ffRunTutorial = function() {
     
     const tooltip = document.createElement('div');
     tooltip.className = 'ff-tutorial-tooltip';
-    tooltip.style.cssText = 'position: absolute; width: 320px; background: var(--card-bg, #1e1e2d); border: 1px solid var(--primary-color, #716aca); border-radius: 8px; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); z-index: 100000; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); opacity: 0; transform: translateY(10px); color: var(--text-color, #fff); font-family: inherit; pointer-events: all;';
-    
+    tooltip.style.cssText = 'position: absolute; width: 320px; z-index: 100002; opacity: 0; transform: translateY(10px); pointer-events: all;';
+
     const tooltipTitle = document.createElement('h3');
-    tooltipTitle.style.cssText = 'margin: 0 0 10px 0; font-size: 16px; font-weight: 600; color: var(--primary-color, #716aca);';
-    
+    tooltipTitle.className = 'ff-tutorial-title';
+
     const tooltipText = document.createElement('p');
-    tooltipText.style.cssText = 'margin: 0 0 20px 0; font-size: 14px; line-height: 1.5; color: var(--text-muted, #a2a5b9);';
-    
+    tooltipText.className = 'ff-tutorial-text';
+
     const tooltipFooter = document.createElement('div');
-    tooltipFooter.style.cssText = 'display: flex; justify-content: space-between; align-items: center;';
-    
+    tooltipFooter.className = 'ff-tutorial-footer';
+
     const tooltipCounter = document.createElement('span');
-    tooltipCounter.style.cssText = 'font-size: 12px; font-weight: 600; color: var(--text-muted, #a2a5b9);';
-    
+    tooltipCounter.className = 'ff-tutorial-counter';
+
     const tooltipBtns = document.createElement('div');
-    tooltipBtns.style.cssText = 'display: flex; gap: 10px;';
-    
+    tooltipBtns.className = 'ff-tutorial-btns';
+
     const skipBtn = document.createElement('button');
+    skipBtn.type = 'button';
+    skipBtn.className = 'ff-tutorial-skip';
     skipBtn.textContent = 'Skip';
-    skipBtn.style.cssText = 'background: none; border: none; color: var(--text-muted, #a2a5b9); cursor: pointer; font-size: 13px; font-weight: 500; transition: color 0.2s;';
-    skipBtn.onmouseover = () => skipBtn.style.color = '#fff';
-    skipBtn.onmouseout = () => skipBtn.style.color = 'var(--text-muted, #a2a5b9)';
-    
+
     const nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = 'ff-tutorial-next';
     nextBtn.textContent = 'Next';
-    nextBtn.style.cssText = 'background: var(--primary-color, #716aca); border: none; color: white; padding: 6px 14px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 500; transition: background 0.2s;';
-    nextBtn.onmouseover = () => nextBtn.style.background = '#5c54ad';
-    nextBtn.onmouseout = () => nextBtn.style.background = 'var(--primary-color, #716aca)';
     
     tooltipBtns.appendChild(skipBtn);
     tooltipBtns.appendChild(nextBtn);
@@ -3050,7 +3541,7 @@ window.ffRunTutorial = function() {
                 
                 const compPos = window.getComputedStyle(activeEl).position;
                 if (compPos === 'static') activeEl.style.position = 'relative';
-                activeEl.style.zIndex = '100000';
+                activeEl.style.zIndex = '100001';
                 
                 steps[currentStep].el = activeEl;
                 steps[currentStep].pos = isSidebarOpen ? 'left' : 'bottom';
@@ -3214,6 +3705,8 @@ window.ffRunTutorial = function() {
         
         const injectPortalFeatures = () => {
             if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
+            ffEnsureBrandLogoLabel();
+            ffScrollActiveSidebarItem();
             cacheSidebarMarksUrl();
             if (window.ffInjectLoginToggle) window.ffInjectLoginToggle();
             if (window.ffInjectRecaptchaThemer) window.ffInjectRecaptchaThemer();
@@ -3236,7 +3729,6 @@ window.ffRunTutorial = function() {
 // 7. GPA PLANNER SIDEBAR
 // ══════════════════════════════════════════════════════════════════════════
 
-let _gpaSidebarOpen = false;
 let _gpaSelections = {};
 let _gpaUnlocked = {};
 let _gpaCreditCache = {};
@@ -3274,30 +3766,64 @@ function debounceSaveSelections() {
     }, 500);
 }
 
+window.ffCloseGpaPlanner = function(restoreFocus = false) {
+    closeActiveCustomSelect(false);
+    const sidebar = document.getElementById('ff-gpa-sidebar');
+    const backdrop = document.getElementById('ff-gpa-backdrop');
+    if (window._ffGpaThemeHandler) {
+        window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
+        window._ffGpaThemeHandler = null;
+    }
+    if (backdrop) {
+        backdrop.classList.remove('open');
+        setTimeout(() => backdrop.remove(), 220);
+    }
+    if (sidebar) {
+        sidebar.classList.remove('open');
+        sidebar.style.transform = 'translateX(100%)';
+        setTimeout(() => sidebar.remove(), 220);
+    }
+    _gpaSidebarOpen = false;
+    if (restoreFocus) {
+        const trigger = document.getElementById('ff-gpa-planner-btn');
+        if (trigger && trigger.isConnected) trigger.focus();
+    }
+};
+
 window.ffToggleGpaPlanner = function(marksData) {
     let sidebar = document.getElementById('ff-gpa-sidebar');
     const root = document.getElementById('ff-root');
     if (!root) return;
 
     if (_gpaSidebarOpen && sidebar) {
-        sidebar.style.transform = 'translateX(100%)';
-        setTimeout(() => sidebar.remove(), 300);
-        _gpaSidebarOpen = false;
+        window.ffCloseGpaPlanner(false);
         return;
     }
     
     // SPAM LOCK: Prevent multiple sidebars if clicked during animation/async load
     if (sidebar) return;
-    
+
+    document.getElementById('ff-gpa-backdrop')?.remove();
+    const backdrop = document.createElement('div');
+    backdrop.id = 'ff-gpa-backdrop';
+    backdrop.className = 'ff-gpa-backdrop';
+    backdrop.addEventListener('click', () => window.ffCloseGpaPlanner(true));
+    root.appendChild(backdrop);
+
     // Create drawer
     sidebar = document.createElement('div');
     sidebar.id = 'ff-gpa-sidebar';
     sidebar.className = 'ff-gpa-sidebar';
+    sidebar.setAttribute('role', 'dialog');
+    sidebar.setAttribute('aria-modal', 'true');
+    sidebar.setAttribute('aria-label', 'GPA Planner');
     sidebar.style.transform = 'translateX(100%)';
     root.appendChild(sidebar);
+    _gpaSidebarOpen = true;
     
     // Read async data
     chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_cgpa_baseline', 'ff_gpa_show_cgpa', 'ff_gpa_planner_selections', 'ff_gpa_planner_unlocked'], (res) => {
+        if (!sidebar.isConnected || !_gpaSidebarOpen) return;
         _gpaCreditCache = { ...(res.ff_credit_cache || {}), ..._crCache };
         _gpaNcCache = { ...(res.ff_nc_cache || {}), ..._ncCache };
         _gpaCgpaBaseline = _cgpaBaseline || res.ff_cgpa_baseline || null;
@@ -3334,10 +3860,14 @@ window.ffToggleGpaPlanner = function(marksData) {
         renderGpaPlannerUI(marksData, sidebar, { isSyncing: showSyncState, isSyncingCgpa: needsCgpaSync });
 
         // Slide in
-        setTimeout(() => {
-            sidebar.style.transform = 'translateX(0)';
-            _gpaSidebarOpen = true;
-        }, 10);
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                if (!sidebar.isConnected || !_gpaSidebarOpen) return;
+                backdrop.classList.add('open');
+                sidebar.classList.add('open');
+                sidebar.style.transform = 'translateX(0)';
+            });
+        });
 
         if (needsSync && typeof window.ffEnsureCreditHoursForCodes === 'function') {
             window.ffEnsureCreditHoursForCodes(currentCodesArr, { ensureCgpaBaseline: needsCgpaSync }).then(() => {
@@ -3353,6 +3883,7 @@ window.ffToggleGpaPlanner = function(marksData) {
 };
 
 function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
+    closeActiveCustomSelect(false);
     const gpaList = sidebar.querySelector('.ff-gpa-list');
     const savedScrollTop = gpaList ? gpaList.scrollTop : sidebar.scrollTop;
 
@@ -3364,21 +3895,17 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
         sidebar.innerHTML = `
             <div class="ff-gpa-header">
                 <h3>GPA Planner</h3>
-                <span class="ff-gpa-close" id="ff-gpa-empty-close-btn">&times;</span>
+                <button type="button" class="ff-gpa-close" id="ff-gpa-empty-close-btn" aria-label="Close GPA Planner">&times;</button>
             </div>
             <div class="ff-gpa-empty">
                 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
                 <p style="font-weight: 600; margin-top: 16px;">${emptyTitle}</p>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 8px; line-height: 1.4;">${emptyDesc}</p>
+                <p style="font-size: var(--ff-text-sm, 13px); color: var(--text-muted); margin-top: 8px; line-height: 1.4;">${emptyDesc}</p>
             </div>
         `;
         const emptyCloseBtn = sidebar.querySelector('#ff-gpa-empty-close-btn');
         if (emptyCloseBtn) {
-            emptyCloseBtn.addEventListener('click', () => {
-                sidebar.style.transform = 'translateX(100%)';
-                setTimeout(() => sidebar.remove(), 300);
-                _gpaSidebarOpen = false;
-            });
+            emptyCloseBtn.addEventListener('click', () => window.ffCloseGpaPlanner(true));
         }
         return;
     }
@@ -3386,10 +3913,10 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
     let html = `
         <div class="ff-gpa-header">
             <h3>GPA Planner</h3>
-            <span class="ff-gpa-close" id="ff-gpa-close-btn">&times;</span>
+            <button type="button" class="ff-gpa-close" id="ff-gpa-close-btn" aria-label="Close GPA Planner">&times;</button>
         </div>
         <div class="ff-gpa-hero">
-            <span id="ff-gpa-reset-btn" class="ff-gpa-reset" title="Reset all to Current"><span>↺</span></span>
+            <button type="button" id="ff-gpa-reset-btn" class="ff-gpa-reset" title="Reset all to Current" aria-label="Reset all projected grades"><span>↺</span></button>
             <label class="ff-cgpa-toggle" title="Toggle Projected CGPA">
                 <span class="ff-cgpa-toggle-label">CGPA</span>
                 <input type="checkbox" id="ff-cgpa-toggle-input" ${_gpaShowCgpa ? 'checked' : ''}>
@@ -3431,7 +3958,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
                         <strong>${esc(code)}</strong> - ${esc(displayName)}
                         <div class="ff-planner-row-meta"><span style="color:#10b981;font-weight:600;">✓</span> Non-Credit (Excluded from GPA)</div>
                     </div>
-                    <div class="ff-planner-row-action" style="opacity: 0.6; font-size: 0.82rem; font-weight: 500;">
+                    <div class="ff-planner-row-action" style="opacity: 0.65; font-size: var(--ff-text-xs, 12px); font-weight: 500;">
                         Pass / Fail
                     </div>
                 </div>`;
@@ -3519,21 +4046,17 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
         sidebar.innerHTML = `
             <div class="ff-gpa-header">
                 <h3>GPA Planner</h3>
-                <span class="ff-gpa-close" id="ff-gpa-empty-close-btn">&times;</span>
+                <button type="button" class="ff-gpa-close" id="ff-gpa-empty-close-btn" aria-label="Close GPA Planner">&times;</button>
             </div>
             <div class="ff-gpa-empty">
                 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 16px; opacity: 0.8;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
                 <p style="font-weight: 600;">No Grades Yet</p>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 8px; line-height: 1.4;">The GPA planner will activate once instructors upload assessments for this semester.</p>
+                <p style="font-size: var(--ff-text-sm, 13px); color: var(--text-muted); margin-top: 8px; line-height: 1.4;">The GPA planner will activate once instructors upload assessments for this semester.</p>
             </div>
         `;
         const emptyCloseBtn = sidebar.querySelector('#ff-gpa-empty-close-btn');
         if (emptyCloseBtn) {
-            emptyCloseBtn.addEventListener('click', () => {
-                sidebar.style.transform = 'translateX(100%)';
-                setTimeout(() => sidebar.remove(), 300);
-                _gpaSidebarOpen = false;
-            });
+            emptyCloseBtn.addEventListener('click', () => window.ffCloseGpaPlanner(true));
         }
         return;
     }
@@ -3545,47 +4068,29 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
     if (newList) newList.scrollTop = savedScrollTop;
     sidebar.scrollTop = savedScrollTop;
 
-    sidebar.querySelector('#ff-gpa-close-btn').addEventListener('click', () => {
-        sidebar.style.transform = 'translateX(100%)';
-        setTimeout(() => sidebar.remove(), 300);
-        _gpaSidebarOpen = false;
-    });
+    sidebar.querySelector('#ff-gpa-close-btn').addEventListener('click', () => window.ffCloseGpaPlanner(true));
 
-    const supportsOpenPseudo = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('selector(:open)');
     const selects = sidebar.querySelectorAll('.ff-gpa-select');
     selects.forEach(sel => {
+        enhanceCustomSelect(sel, {
+            triggerClass: 'ff-gpa-select-trigger',
+            menuClass: 'ff-gpa-select-menu',
+            align: 'right',
+            minMenuWidth: 140
+        });
         sel.addEventListener('change', (e) => {
             const code = e.target.dataset.code;
             const val = parseFloat(e.target.value);
             _gpaSelections[code] = val;
             debounceSaveSelections();
             e.target.classList.toggle('ff-gpa-select-f', val === 0);
-            e.target.classList.remove('ff-gpa-select-open');
-            
+            if (e.target._ffSyncCustomSelect) e.target._ffSyncCustomSelect(false);
+
             const cObj = coursesData.find(c => c.code === code);
             if (cObj) cObj.selectedGpa = val;
-            
+
             recalculateSemesterGpa(coursesData, sidebar);
         });
-        sel.addEventListener('keyup', (e) => {
-            if (e.key === 'Tab') sel.classList.add('ff-gpa-select-kb');
-        });
-        sel.addEventListener('pointerdown', () => {
-            sel.classList.remove('ff-gpa-select-kb');
-        });
-        sel.addEventListener('blur', () => {
-            sel.classList.remove('ff-gpa-select-kb', 'ff-gpa-select-open');
-        });
-        if (!supportsOpenPseudo) {
-            sel.addEventListener('mousedown', () => {
-                if (!sel.disabled) sel.classList.toggle('ff-gpa-select-open');
-            });
-            sel.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape' || e.key === 'Enter') {
-                    sel.classList.remove('ff-gpa-select-open');
-                }
-            });
-        }
     });
 
     sidebar.querySelectorAll('.ff-unlock-btn').forEach(btn => {
@@ -3643,6 +4148,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
                 btn.setAttribute('aria-label', `Unlock all grade restrictions for ${code}`);
             }
 
+            if (select._ffSyncCustomSelect) select._ffSyncCustomSelect();
             recalculateSemesterGpa(coursesData, sidebar);
             if (e && e.detail > 0) btn.blur();
         });
@@ -3650,13 +4156,28 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
 
     const resetBtn = sidebar.querySelector('#ff-gpa-reset-btn');
     if (resetBtn) {
+        let resetConfirmTimer = null;
         resetBtn.addEventListener('click', () => {
-            if (window.confirm("Are you sure you want to revert all projections back to their initial state?")) {
-                _gpaSelections = {};
-                _gpaUnlocked = {};
-                debounceSaveSelections();
-                renderGpaPlannerUI(marksData, sidebar);
+            if (!resetBtn.classList.contains('is-confirming')) {
+                resetBtn.classList.add('is-confirming');
+                resetBtn.innerHTML = '<span>Reset?</span>';
+                resetBtn.title = 'Click again to confirm reset';
+                resetBtn.setAttribute('aria-label', 'Confirm resetting all projected grades');
+                clearTimeout(resetConfirmTimer);
+                resetConfirmTimer = setTimeout(() => {
+                    if (!resetBtn.isConnected) return;
+                    resetBtn.classList.remove('is-confirming');
+                    resetBtn.innerHTML = '<span>↺</span>';
+                    resetBtn.title = 'Reset all to Current';
+                    resetBtn.setAttribute('aria-label', 'Reset all projected grades');
+                }, 3000);
+                return;
             }
+            clearTimeout(resetConfirmTimer);
+            _gpaSelections = {};
+            _gpaUnlocked = {};
+            debounceSaveSelections();
+            renderGpaPlannerUI(marksData, sidebar);
         });
     }
 
@@ -3681,6 +4202,19 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
     }
 
     recalculateSemesterGpa(coursesData, sidebar, opts);
+
+    if (window._ffGpaThemeHandler) {
+        window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
+    }
+    window._ffGpaThemeHandler = () => {
+        if (!sidebar.isConnected || !_gpaSidebarOpen) {
+            window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
+            window._ffGpaThemeHandler = null;
+            return;
+        }
+        recalculateSemesterGpa(coursesData, sidebar);
+    };
+    window.addEventListener('ff-theme-changed', window._ffGpaThemeHandler);
 }
 
 function getGpaTierStyle(gpa) {
