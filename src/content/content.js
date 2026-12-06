@@ -19,6 +19,7 @@
     let _gpaSidebarOpen = false; // Hoisted ref before initReFlex runs ffTearDownMarks
     let _gpaCloseTimer = null; // Pending GPA drawer DOM removal timer
     let _initialBarTimer = null; // Pending initial Marks bar animation timer
+    let _lastMarksSemId = null; // Tracks semester ID across same-semester re-renders
 
 function initState() {
     if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
@@ -1326,6 +1327,7 @@ window.ffTearDownMarks = function() {
     }
     document.getElementById('ff-gpa-backdrop')?.remove();
     _gpaSidebarOpen = false;
+    _lastMarksSemId = null;
     if (window.ffTearDownTutorial) {
         window.ffTearDownTutorial();
     }
@@ -1657,6 +1659,19 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
     _gpaSidebarOpen = false;
 
     hideNative();
+
+    const curSemId = options.semesterInfo?.selectedId || window._ffCurrentSemesterId || 'unknown';
+    let preservedCourseCode = null;
+    let preservedCourseIdx = null;
+    if (options.activeCourseIdx === undefined && _lastMarksSemId === curSemId) {
+        const existingTabs = Array.from(document.querySelectorAll('#ff-root .ff-course-tabs .ff-tab'));
+        const activeIdx = existingTabs.findIndex(t => t.classList.contains('active'));
+        if (activeIdx >= 0) {
+            preservedCourseIdx = activeIdx;
+            preservedCourseCode = existingTabs[activeIdx].querySelector('.ff-tab-code')?.textContent?.trim()?.toUpperCase() || null;
+        }
+    }
+    _lastMarksSemId = curSemId;
 
     const root = mountRoot();
 
@@ -2209,7 +2224,20 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
     header.appendChild(tabBar);
     attachGlobalTabArrowNav(tabBar);
 
-    let activeCourse = options.activeCourseIdx || 0;
+    let activeCourse = 0;
+    if (options.activeCourseIdx !== undefined) {
+        activeCourse = Math.max(0, Math.min(options.activeCourseIdx, Math.max(0, marksData.length - 1)));
+    } else if (preservedCourseCode) {
+        const matchedIdx = marksData.findIndex(c => {
+            const m = c.courseName.match(/^([A-Z]{2,4}\d{4})/i);
+            const codeStr = (m ? m[1] : c.courseName.substring(0, 7)).trim().toUpperCase();
+            return codeStr === preservedCourseCode;
+        });
+        if (matchedIdx !== -1) activeCourse = matchedIdx;
+        else if (preservedCourseIdx !== null && preservedCourseIdx < marksData.length) activeCourse = preservedCourseIdx;
+    } else if (preservedCourseIdx !== null && preservedCourseIdx < marksData.length) {
+        activeCourse = preservedCourseIdx;
+    }
     const panels = [];
     const getLivePct = (el, track, mode) => {
         if (!el) return null;
