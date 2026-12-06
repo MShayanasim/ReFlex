@@ -602,10 +602,10 @@ function enhanceSemesterDropdown() {
         item.setAttribute('role', 'option');
         item.setAttribute('aria-selected', isSelected ? 'true' : 'false');
         item.textContent = optLabel;
-        item.addEventListener('click', () => {
+        item.addEventListener('click', (e) => {
             if (opt.value === selectedValue) {
                 syncSemOpen(false);
-                semBtn.focus();
+                if (e.detail === 0) semBtn.focus();
                 return;
             }
             const prevLabel = semBtnLabel.textContent;

@@ -5907,6 +5907,54 @@ html.ff-enabled:not(.ff-dark) {
     accent-color: #2563EB;
 }
 
+/* Suppress browser/Bootstrap default focus outlines after mouse clicks while keeping keyboard :focus-visible */
+:where(
+    #ff-root button,
+    #ff-root [role="button"],
+    #ff-gpa-sidebar button,
+    .ff-custom-select-menu button,
+    .ff-tab,
+    .ff-switch,
+    .ff-theme-switch,
+    .ff-header-action-btn,
+    .ff-semester-selector,
+    .ff-custom-select-trigger,
+    .ff-btn,
+    .ff-att-filter-btn,
+    .ff-tutorial-skip,
+    .ff-tutorial-next,
+    .ff-mark-read-btn,
+    #ff-mark-all-read,
+    .ff-updates-trigger-btn,
+    .ff-updates-drawer-row,
+    .ff-semester-option,
+    .ff-my-score-col,
+    .ff-avg-score-col,
+    .ff-gpa-next,
+    .ff-gpa-top,
+    .ff-gpa-impossible,
+    .ff-att-warn,
+    .m-brand__logo-wrapper,
+    .ff-gpa-close,
+    .ff-gpa-reset,
+    .ff-cgpa-toggle,
+    .m-scroll-top,
+    #ff-autofill-panel button,
+    .ff-af-btn,
+    .ff-note-btn-primary,
+    .ff-note-btn-gotit,
+    .ff-note-close,
+    .ff-update-note.ff-pill-collapsed,
+    .ff-letter-envelope-btn,
+    .ff-letter-dock-btn,
+    .ff-letter-modal-close,
+    .ff-letter-modal-btn,
+    .ff-unlock-btn,
+    #ff-sidebar-toggle
+):focus:not(:focus-visible) {
+    outline: none !important;
+}
+
 /* Clear keyboard focus rings for ReFlex interactive controls */
 :where(
     .ff-tab,

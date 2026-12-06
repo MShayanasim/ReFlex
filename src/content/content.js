@@ -14,6 +14,7 @@
     let _outsideClickHandler = null; // Hoisted ref for drawer outside-click listener
     let _semDropdownCloseHandler = null; // Hoisted ref for semester dropdown listener
     let _overlayEscapeHandler = null; // Hoisted ref for Escape dismissal across overlays
+    let _tabArrowNavHandler = null; // Hoisted ref for page-wide Left/Right tab navigation
     let _activeCustomSelect = null; // Active custom select dropdown state
     let _gpaSidebarOpen = false; // Hoisted ref before initReFlex runs ffTearDownMarks
 
@@ -1267,6 +1268,7 @@ window.ffTearDownMarks = function() {
         document.removeEventListener('keydown', _overlayEscapeHandler);
         _overlayEscapeHandler = null;
     }
+    clearGlobalTabArrowNav();
     closeActiveCustomSelect(false);
     if (window._ffGpaThemeHandler) {
         window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
@@ -1591,6 +1593,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         document.removeEventListener('keydown', _overlayEscapeHandler);
         _overlayEscapeHandler = null;
     }
+    clearGlobalTabArrowNav();
     closeActiveCustomSelect(false);
     if (window._ffGpaThemeHandler) {
         window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
@@ -2129,6 +2132,50 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         return;
     }
 
+function clearGlobalTabArrowNav() {
+    if (_tabArrowNavHandler) {
+        document.removeEventListener('keydown', _tabArrowNavHandler);
+        _tabArrowNavHandler = null;
+    }
+}
+
+function attachGlobalTabArrowNav(tabListEl) {
+    clearGlobalTabArrowNav();
+    if (!tabListEl) return;
+    _tabArrowNavHandler = (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (!tabListEl.isConnected) {
+            clearGlobalTabArrowNav();
+            return;
+        }
+        const active = document.activeElement;
+        if (active && (
+            active.tagName === 'INPUT' ||
+            active.tagName === 'TEXTAREA' ||
+            active.tagName === 'SELECT' ||
+            active.isContentEditable ||
+            tabListEl.contains(active)
+        )) {
+            return;
+        }
+        if (_activeCustomSelect || _gpaSidebarOpen) return;
+        if (document.querySelector('.ff-updates-drawer.open, .ff-semester-dropdown.open, #ff-letter-modal-backdrop, #ff-tutorial-overlay')) {
+            return;
+        }
+        const tabs = Array.from(tabListEl.querySelectorAll('.ff-tab'));
+        if (tabs.length <= 1) return;
+        let cur = tabs.findIndex(t => t.classList.contains('active'));
+        if (cur === -1) cur = 0;
+        const next = e.key === 'ArrowRight'
+            ? (cur + 1) % tabs.length
+            : (cur - 1 + tabs.length) % tabs.length;
+        e.preventDefault();
+        tabs[next].click();
+    };
+    document.addEventListener('keydown', _tabArrowNavHandler);
+}
+
     // ─ Course tabs ────────────────────────────────────────────────────
     const tabBar = document.createElement('div');
     tabBar.className = 'ff-course-tabs';
@@ -2150,6 +2197,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         }
     });
     header.appendChild(tabBar);
+    attachGlobalTabArrowNav(tabBar);
 
     let activeCourse = options.activeCourseIdx || 0;
     const panels = [];
@@ -2749,7 +2797,7 @@ function enhanceCustomSelect(nativeSelect, opts = {}) {
                 nativeSelect.value = opt.value;
                 syncTrigger(false);
                 nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
-                closeActiveCustomSelect(true);
+                closeActiveCustomSelect(e.detail === 0);
             });
             menu.appendChild(item);
         });
@@ -3102,6 +3150,7 @@ async function triggerTranscriptPrint(sems, triggerBtn = null) {
 
 function renderTranscriptDashboard(semesters) {
     if (!ffUIEnabled) return;
+    clearGlobalTabArrowNav();
     hideNative();
 
     const root = mountRoot();
@@ -3236,6 +3285,7 @@ function renderTranscriptDashboard(semesters) {
             tabs[next].click();
         }
     });
+    attachGlobalTabArrowNav(tabsRow);
     
     // Create the main card that will hold the courses
     const mainCard = document.createElement('div');
@@ -3807,7 +3857,7 @@ window.ffToggleGpaPlanner = function(marksData) {
     const backdrop = document.createElement('div');
     backdrop.id = 'ff-gpa-backdrop';
     backdrop.className = 'ff-gpa-backdrop';
-    backdrop.addEventListener('click', () => window.ffCloseGpaPlanner(true));
+    backdrop.addEventListener('click', () => window.ffCloseGpaPlanner(false));
     root.appendChild(backdrop);
 
     // Create drawer
@@ -3905,7 +3955,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
         `;
         const emptyCloseBtn = sidebar.querySelector('#ff-gpa-empty-close-btn');
         if (emptyCloseBtn) {
-            emptyCloseBtn.addEventListener('click', () => window.ffCloseGpaPlanner(true));
+            emptyCloseBtn.addEventListener('click', (e) => window.ffCloseGpaPlanner(e.detail === 0));
         }
         return;
     }
@@ -4056,7 +4106,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
         `;
         const emptyCloseBtn = sidebar.querySelector('#ff-gpa-empty-close-btn');
         if (emptyCloseBtn) {
-            emptyCloseBtn.addEventListener('click', () => window.ffCloseGpaPlanner(true));
+            emptyCloseBtn.addEventListener('click', (e) => window.ffCloseGpaPlanner(e.detail === 0));
         }
         return;
     }
@@ -4068,7 +4118,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
     if (newList) newList.scrollTop = savedScrollTop;
     sidebar.scrollTop = savedScrollTop;
 
-    sidebar.querySelector('#ff-gpa-close-btn').addEventListener('click', () => window.ffCloseGpaPlanner(true));
+    sidebar.querySelector('#ff-gpa-close-btn').addEventListener('click', (e) => window.ffCloseGpaPlanner(e.detail === 0));
 
     const selects = sidebar.querySelectorAll('.ff-gpa-select');
     selects.forEach(sel => {
