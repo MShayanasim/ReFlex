@@ -2325,6 +2325,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                     : null;
 
                 nextBar.classList.add('ff-bar-morph');
+                nextBar.classList.remove('ff-bar-swerve');
                 nextBar.style.transition = 'none';
                 nextBar.style.width = `${prevBarPct.toFixed(1)}%`;
 
@@ -2342,6 +2343,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                 void nextBar.offsetWidth;
 
                 nextBar.style.transition = '';
+                nextBar.classList.add('ff-bar-swerve');
                 nextBar.style.width = `${targetPct.toFixed(1)}%`;
                 if (nextPtrMe) {
                     nextPtrMe.style.transition = '';
@@ -2452,7 +2454,9 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                     const ptrMe = overallCard.querySelector('.ff-ptr-me[data-pct]');
                     if (!bar) return;
                     const target = `${Math.min(Math.max(parseFloat(bar.dataset.pct) || 0, 0), 100).toFixed(1)}%`;
+                    bar.classList.remove('ff-bar-swerve');
                     void bar.offsetWidth;
+                    bar.classList.add('ff-bar-swerve');
                     bar.style.width = target;
                     if (ptrMe) ptrMe.style.left = target;
                 }, 60);
