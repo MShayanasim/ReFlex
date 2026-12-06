@@ -1,3 +1,13 @@
+function stripInlineHandlers(html) {
+    if (typeof html !== 'string') return '';
+    return html
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+        .replace(/<([a-z][a-z0-9:-]*)(\s[^>]*?)>/gi, (match, tag, attrs) => {
+            const cleaned = attrs.replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+            return `<${tag}${cleaned}>`;
+        });
+}
+
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.type === 'GENERATE_TRANSCRIPT_PDF') {
         try {
@@ -15,7 +25,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         try {
             // Parse raw HTML string into a DOM Document
             const parser = new DOMParser();
-            const doc = parser.parseFromString(request.html, 'text/html');
+            const doc = parser.parseFromString(stripInlineHandlers(request.html), 'text/html');
 
             // ── Extract semester info from native dropdown ──
             let semesterInfo = null;
