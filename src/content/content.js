@@ -1255,6 +1255,50 @@ window.ffEnsureCreditHoursForCodes = async function(codes = [], opts = {}) {
     }
 };
 
+function clearGlobalTabArrowNav() {
+    if (_tabArrowNavHandler) {
+        document.removeEventListener('keydown', _tabArrowNavHandler);
+        _tabArrowNavHandler = null;
+    }
+}
+
+function attachGlobalTabArrowNav(tabListEl) {
+    clearGlobalTabArrowNav();
+    if (!tabListEl) return;
+    _tabArrowNavHandler = (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (!tabListEl.isConnected) {
+            clearGlobalTabArrowNav();
+            return;
+        }
+        const active = document.activeElement;
+        if (active && (
+            active.tagName === 'INPUT' ||
+            active.tagName === 'TEXTAREA' ||
+            active.tagName === 'SELECT' ||
+            active.isContentEditable ||
+            tabListEl.contains(active)
+        )) {
+            return;
+        }
+        if (_activeCustomSelect || _gpaSidebarOpen) return;
+        if (document.querySelector('.ff-updates-drawer.open, .ff-semester-dropdown.open, #ff-letter-modal-backdrop, #ff-tutorial-overlay')) {
+            return;
+        }
+        const tabs = Array.from(tabListEl.querySelectorAll('.ff-tab'));
+        if (tabs.length <= 1) return;
+        let cur = tabs.findIndex(t => t.classList.contains('active'));
+        if (cur === -1) cur = 0;
+        const next = e.key === 'ArrowRight'
+            ? (cur + 1) % tabs.length
+            : (cur - 1 + tabs.length) % tabs.length;
+        e.preventDefault();
+        tabs[next].click();
+    };
+    document.addEventListener('keydown', _tabArrowNavHandler);
+}
+
 window.ffTearDownMarks = function() {
     if (_outsideClickHandler) {
         document.removeEventListener('click', _outsideClickHandler);
@@ -2131,50 +2175,6 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         showMarksEmptyState(root, semesterInfo?.selectedName);
         return;
     }
-
-function clearGlobalTabArrowNav() {
-    if (_tabArrowNavHandler) {
-        document.removeEventListener('keydown', _tabArrowNavHandler);
-        _tabArrowNavHandler = null;
-    }
-}
-
-function attachGlobalTabArrowNav(tabListEl) {
-    clearGlobalTabArrowNav();
-    if (!tabListEl) return;
-    _tabArrowNavHandler = (e) => {
-        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-        if (!tabListEl.isConnected) {
-            clearGlobalTabArrowNav();
-            return;
-        }
-        const active = document.activeElement;
-        if (active && (
-            active.tagName === 'INPUT' ||
-            active.tagName === 'TEXTAREA' ||
-            active.tagName === 'SELECT' ||
-            active.isContentEditable ||
-            tabListEl.contains(active)
-        )) {
-            return;
-        }
-        if (_activeCustomSelect || _gpaSidebarOpen) return;
-        if (document.querySelector('.ff-updates-drawer.open, .ff-semester-dropdown.open, #ff-letter-modal-backdrop, #ff-tutorial-overlay')) {
-            return;
-        }
-        const tabs = Array.from(tabListEl.querySelectorAll('.ff-tab'));
-        if (tabs.length <= 1) return;
-        let cur = tabs.findIndex(t => t.classList.contains('active'));
-        if (cur === -1) cur = 0;
-        const next = e.key === 'ArrowRight'
-            ? (cur + 1) % tabs.length
-            : (cur - 1 + tabs.length) % tabs.length;
-        e.preventDefault();
-        tabs[next].click();
-    };
-    document.addEventListener('keydown', _tabArrowNavHandler);
-}
 
     // ─ Course tabs ────────────────────────────────────────────────────
     const tabBar = document.createElement('div');
