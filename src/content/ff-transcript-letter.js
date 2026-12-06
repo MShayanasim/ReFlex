@@ -389,6 +389,24 @@
         `;
     }
 
+    function buildMiniEnvelopeHtml(tier, palette) {
+        const data = getData();
+        const sealSvg = (data && data.REFLEX_SEAL_SVG) || (data && tier && data.SEAL_SVGS && data.SEAL_SVGS[tier.sealType]) || '';
+        if (!palette) {
+            return '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2.5"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg>';
+        }
+        return `
+            <span class="ff-letter-mini-env" style="--ff-env-body: ${palette.bodyBg}; --ff-env-flap: ${palette.flapBg}; --ff-env-border: ${palette.borderColor}; --ff-env-seal-bg: ${palette.sealBg}; --ff-env-seal-border: ${palette.sealBorder};" aria-hidden="true">
+                <span class="ff-letter-mini-flap"></span>
+                <span class="ff-letter-mini-fold-left"></span>
+                <span class="ff-letter-mini-fold-right"></span>
+                <span class="ff-letter-mini-fold-bottom"></span>
+                <span class="ff-letter-mini-trim"></span>
+                <span class="ff-letter-mini-seal">${sealSvg}</span>
+            </span>
+        `;
+    }
+
     function prefersReducedMotion() {
         try {
             return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -438,7 +456,12 @@
         }
         btn.setAttribute('aria-label', `Open ${semInfo.displayName} Transcript Letter`);
         btn.title = `${semInfo.displayName} Letter`;
-        btn.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2.5"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg>';
+        const data = getData();
+        const tier = (record && getTierById(record.tierId)) || (record && resolveTier(parseFloat(record.sgpa))) || null;
+        const palette = (data && Array.isArray(data.SEMESTER_PALETTES) && data.SEMESTER_PALETTES.length > 0)
+            ? (data.SEMESTER_PALETTES[((record && record.paletteIndex) || 0) % data.SEMESTER_PALETTES.length] || data.SEMESTER_PALETTES[0])
+            : null;
+        btn.innerHTML = buildMiniEnvelopeHtml(tier, palette);
 
         btn.addEventListener('click', (e) => {
             openLetterModal(sem, semInfo, record, mainCard, {
@@ -523,8 +546,8 @@
                     finishFly();
                     return;
                 }
-                flyClone.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(0deg) scale(0.14)`;
-                flyClone.style.opacity = '0.15';
+                flyClone.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(0deg) scale(0.2)`;
+                flyClone.style.opacity = '0.9';
             });
         });
 

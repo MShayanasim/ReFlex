@@ -5479,34 +5479,30 @@ html.ff-dark .ff-letter-sparkle.ff-sp-8 { color: #FEF9C3; }
     transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.52s ease;
 }
 
-/* Docked icon-only letter button next to semester name */
+/* Docked miniature letter envelope next to semester name */
 .ff-letter-dock-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 30px;
     padding: 0;
-    border-radius: 8px;
-    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    border: none;
     background: transparent;
-    color: #475569;
     cursor: pointer;
-    transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out), transform 160ms var(--ease-out);
     flex-shrink: 0;
+    filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.2));
+    transition: transform 180ms var(--ease-out), filter 180ms var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
     .ff-letter-dock-btn:hover {
-        background: rgba(37, 99, 235, 0.06);
-        border-color: #2563EB;
-        color: #2563EB;
-        transform: translateY(-1px);
+        transform: translateY(-1.5px) scale(1.06);
+        filter: drop-shadow(0 5px 10px rgba(15, 23, 42, 0.28));
     }
     html.ff-dark .ff-letter-dock-btn:hover {
-        background: #162544 !important;
-        border-color: #38BDF8 !important;
-        color: #38BDF8 !important;
+        filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.65));
     }
 }
 
@@ -5516,9 +5512,81 @@ html.ff-dark .ff-letter-sparkle.ff-sp-8 { color: #FEF9C3; }
 }
 
 html.ff-dark .ff-letter-dock-btn {
-    border-color: #1E2F4D !important;
     background: transparent !important;
-    color: #CBD5E1 !important;
+    border: none !important;
+    filter: drop-shadow(0 3px 7px rgba(0, 0, 0, 0.52));
+}
+
+.ff-letter-mini-env {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 6px;
+    background: var(--ff-env-body, #D96857);
+    border: 1px solid var(--ff-env-border, rgba(255, 248, 238, 0.72));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 2px rgba(15, 23, 42, 0.16);
+    overflow: hidden;
+    box-sizing: border-box;
+    pointer-events: none;
+}
+
+.ff-letter-mini-flap {
+    position: absolute;
+    inset: 0;
+    background: var(--ff-env-flap, #C45544);
+    clip-path: polygon(0 0, 100% 0, 50% 56%);
+}
+
+.ff-letter-mini-fold-left {
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 250, 240, 0.09);
+    clip-path: polygon(0 0, 50% 53%, 0 100%);
+}
+
+.ff-letter-mini-fold-right {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.11);
+    clip-path: polygon(100% 0, 50% 53%, 100% 100%);
+}
+
+.ff-letter-mini-fold-bottom {
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 250, 240, 0.13);
+    clip-path: polygon(0 100%, 50% 48%, 100% 100%);
+}
+
+.ff-letter-mini-trim {
+    position: absolute;
+    inset: 2.5px;
+    border-radius: 3.5px;
+    border: 1px dashed rgba(255, 248, 235, 0.45);
+}
+
+.ff-letter-mini-seal {
+    position: absolute;
+    left: 50%;
+    top: 54%;
+    transform: translate(-50%, -50%);
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 32% 28%, rgba(255, 250, 238, 0.28) 0%, rgba(255, 255, 255, 0) 48%, rgba(18, 6, 2, 0.30) 100%),
+        var(--ff-env-seal-bg, #A43A2C);
+    border: 1px solid var(--ff-env-seal-border, #FDE8D8);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.42);
+}
+
+.ff-letter-mini-seal svg {
+    width: 11px;
+    height: 11px;
 }
 
 .ff-letter-dock-pop {
