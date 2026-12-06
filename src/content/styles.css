@@ -70,7 +70,7 @@ html.ff-enabled {
     padding: 24px 28px 100px;
     animation: ff-fade 180ms var(--ease-out);
     width: 100% !important;
-    max-width: 1440px !important;
+    max-width: 100% !important;
     margin: 0 auto !important;
     box-sizing: border-box !important;
     display: block !important;
@@ -392,10 +392,27 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
 .ff-stats-row strong { color: #1e293b; font-weight: 600; }
 
 /* ── Category cards grid ─────────────────────────────────── */
+.ff-course-panel {
+    container-type: inline-size;
+    container-name: ff-course-panel;
+}
 .ff-cards-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 24px;
+}
+.ff-cards-grid > .ff-card {
+    min-width: 0;
+}
+@container ff-course-panel (min-width: 1560px) {
+    .ff-cards-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+@container ff-course-panel (max-width: 960px) {
+    .ff-cards-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 .ff-card-top-row {
     display: flex;
@@ -527,7 +544,7 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
 .ff-item-label-cell {
     display: flex;
     align-items: center;
-    flex: 1 1 110px;
+    flex: 1 1 100px;
     min-width: 0;
 }
 .ff-item-weightage-cell {
@@ -562,7 +579,7 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
     flex: 0 0 auto;
 }
 .ff-item-val {
-    min-width: 80px;
+    min-width: 64px;
 }
 .ff-item-row.ff-item-below {
     background: rgba(254,226,226,0.5);
@@ -571,7 +588,7 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
 }
 .ff-item-label { font-weight: 500; color: #334155; }
 .ff-item-val   { font-weight: 600; color: #0f172a; font-variant-numeric: tabular-nums; }
-.ff-item-avg   { color: #475569; min-width: 70px; text-align: right; font-variant-numeric: tabular-nums; }
+.ff-item-avg   { color: #475569; min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
 .ff-item-minmax {
     color: #0369a1;
     background: #e0f2fe;
@@ -579,7 +596,7 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
     border-radius: 4px;
     font-size: var(--ff-text-2xs, 11.5px);
     font-variant-numeric: tabular-nums;
-    margin-left: 8px;
+    margin-left: 4px;
     white-space: nowrap;
 }
 /* Per-item weightage pill */
@@ -713,9 +730,6 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
 }
 
 /* ── Responsive ─────────────────────────────────────────── */
-@media (max-width: 1024px) {
-    .ff-cards-grid { grid-template-columns: repeat(2, 1fr); }
-}
 @media (max-width: 720px) {
     .ff-big-score      { font-size: 2rem; }
     .ff-sem-header     { flex-direction: column; gap: 14px; align-items: flex-start; }
@@ -723,7 +737,7 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
     .ff-sem-cr-stats   { align-items: flex-start; }
     .ff-course-item    { flex-direction: column; align-items: flex-start; gap: 12px; }
     .ff-grade-badge    { align-self: flex-start; }
-    .ff-cards-grid     { grid-template-columns: 1fr; }
+    .ff-cards-grid     { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ── GPA Projection ──────────────────────────────────────── */
