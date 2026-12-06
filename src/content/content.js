@@ -17,6 +17,8 @@
     let _tabArrowNavHandler = null; // Hoisted ref for page-wide Left/Right tab navigation
     let _activeCustomSelect = null; // Active custom select dropdown state
     let _gpaSidebarOpen = false; // Hoisted ref before initReFlex runs ffTearDownMarks
+    let _gpaCloseTimer = null; // Pending GPA drawer DOM removal timer
+    let _initialBarTimer = null; // Pending initial Marks bar animation timer
 
 function initState() {
     if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
@@ -1314,6 +1316,10 @@ window.ffTearDownMarks = function() {
     }
     clearGlobalTabArrowNav();
     closeActiveCustomSelect(false);
+    clearTimeout(_initialBarTimer);
+    _initialBarTimer = null;
+    clearTimeout(_gpaCloseTimer);
+    _gpaCloseTimer = null;
     if (window._ffGpaThemeHandler) {
         window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
         window._ffGpaThemeHandler = null;
@@ -1639,6 +1645,10 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
     }
     clearGlobalTabArrowNav();
     closeActiveCustomSelect(false);
+    clearTimeout(_initialBarTimer);
+    _initialBarTimer = null;
+    clearTimeout(_gpaCloseTimer);
+    _gpaCloseTimer = null;
     if (window._ffGpaThemeHandler) {
         window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
         window._ffGpaThemeHandler = null;
@@ -2201,6 +2211,18 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
 
     let activeCourse = options.activeCourseIdx || 0;
     const panels = [];
+    const getLivePct = (el, track, mode) => {
+        if (!el) return null;
+        const fallback = Math.min(Math.max(parseFloat(el.dataset.pct) || 0, 0), 100);
+        if (!track) return fallback;
+        const trackRect = track.getBoundingClientRect();
+        if (trackRect.width <= 0) return fallback;
+        const elRect = el.getBoundingClientRect();
+        const pct = mode === 'width'
+            ? (elRect.width / trackRect.width) * 100
+            : ((elRect.left + elRect.width / 2 - trackRect.left) / trackRect.width) * 100;
+        return Number.isFinite(pct) ? Math.min(Math.max(pct, 0), 100) : fallback;
+    };
 
     marksData.forEach((course, idx) => {
         // Parse code and short name from full course title
@@ -2237,6 +2259,17 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             <span class="ff-tab-name">${esc(displayName)}</span>
         `;
         tab.addEventListener('click', () => {
+            if (idx === activeCourse) return;
+            clearTimeout(_initialBarTimer);
+            _initialBarTimer = null;
+
+            const prevPanel = panels[activeCourse];
+            const prevTrack = prevPanel?.querySelector('.ff-bar-track');
+            const prevBar = prevPanel?.querySelector('.ff-bar-fill');
+            const prevPtrAvg = prevPanel?.querySelector('.ff-ptr-avg');
+            const prevBarPct = prevBar ? getLivePct(prevBar, prevTrack, 'width') : null;
+            const prevAvgPct = prevPtrAvg ? getLivePct(prevPtrAvg, prevTrack, 'left') : null;
+
             tabBar.querySelectorAll('.ff-tab').forEach(t => {
                 t.classList.remove('active');
                 t.setAttribute('aria-selected', 'false');
@@ -2245,6 +2278,46 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             tab.setAttribute('aria-selected', 'true');
             panels.forEach((p, i) => p.style.display = i === idx ? '' : 'none');
             activeCourse = idx;
+
+            const nextPanel = panels[idx];
+            const nextBar = nextPanel?.querySelector('.ff-bar-fill');
+            const nextPtrMe = nextPanel?.querySelector('.ff-ptr-me');
+            const nextPtrAvg = nextPanel?.querySelector('.ff-ptr-avg');
+            if (nextBar && prevBarPct !== null) {
+                const targetPct = Math.min(Math.max(parseFloat(nextBar.dataset.pct) || 0, 0), 100);
+                const shouldMorphAvg = Boolean(nextPtrAvg && prevAvgPct !== null);
+                const targetAvgPct = shouldMorphAvg
+                    ? Math.min(Math.max(parseFloat(nextPtrAvg.dataset.pct) || 0, 0), 100)
+                    : null;
+
+                nextBar.classList.add('ff-bar-morph');
+                nextBar.style.transition = 'none';
+                nextBar.style.width = `${prevBarPct.toFixed(1)}%`;
+
+                if (nextPtrMe) {
+                    nextPtrMe.classList.add('ff-bar-morph');
+                    nextPtrMe.style.transition = 'none';
+                    nextPtrMe.style.left = `${prevBarPct.toFixed(1)}%`;
+                }
+                if (shouldMorphAvg) {
+                    nextPtrAvg.classList.add('ff-bar-morph');
+                    nextPtrAvg.style.transition = 'none';
+                    nextPtrAvg.style.left = `${prevAvgPct.toFixed(1)}%`;
+                }
+
+                void nextBar.offsetWidth;
+
+                nextBar.style.transition = '';
+                nextBar.style.width = `${targetPct.toFixed(1)}%`;
+                if (nextPtrMe) {
+                    nextPtrMe.style.transition = '';
+                    nextPtrMe.style.left = `${targetPct.toFixed(1)}%`;
+                }
+                if (shouldMorphAvg) {
+                    nextPtrAvg.style.transition = '';
+                    nextPtrAvg.style.left = `${targetAvgPct.toFixed(1)}%`;
+                }
+            }
         });
         tabBar.appendChild(tab);
 
@@ -2287,6 +2360,10 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             </div>
         `;
 
+        const clampedPct = Math.min(Math.max(overallPct, 0), 100).toFixed(1);
+        const clampedAvgPct = Math.min(Math.max(classAvgPct, 0), 100).toFixed(1);
+        const isInitialActive = idx === activeCourse;
+
         overallCard.innerHTML = `
             <h3 style="margin-top: 0; margin-bottom: 16px; font-size: 1.4rem; font-weight: 600;">${esc(displayName)}</h3>
             <div class="ff-oa-label">OVERALL PERFORMANCE</div>
@@ -2305,13 +2382,13 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             </div>
             <div class="ff-bar-wrapper">
                 <div class="ff-bar-track">
-                    <div class="ff-bar-fill" style="width:0%" data-pct="${Math.min(overallPct,100).toFixed(1)}"></div>
-                    <div class="ff-ptr ff-ptr-me" style="left:${Math.min(overallPct,100).toFixed(1)}%">
+                    <div class="ff-bar-fill" style="width:${isInitialActive ? '0%' : clampedPct + '%'}" data-pct="${clampedPct}"></div>
+                    <div class="ff-ptr ff-ptr-me" style="left:${isInitialActive ? '0%' : clampedPct + '%'}" data-pct="${clampedPct}">
                         <span class="ff-ptr-label-me">&#9660; ${overallPct.toFixed(2)}%</span>
                         <div class="ff-ptr-line-me"></div>
                     </div>
                     ${classAvgPct > 0 ? `
-                    <div class="ff-ptr ff-ptr-avg" style="left:${Math.min(classAvgPct,100).toFixed(1)}%">
+                    <div class="ff-ptr ff-ptr-avg" style="left:${clampedAvgPct}%" data-pct="${clampedAvgPct}">
                         <div class="ff-ptr-line-avg"></div>
                         <span class="ff-ptr-label">Class Avg ${classAvgPct.toFixed(2)}%</span>
                     </div>` : ''}
@@ -2330,14 +2407,23 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         overallCard.appendChild(gpaRow);
         panel.appendChild(overallCard);
 
-        // Animate the bar fill
-        requestAnimationFrame(() => {
-            overallCard.querySelectorAll('.ff-bar-fill[data-pct]').forEach(bar => {
-                setTimeout(() => {
-                    bar.style.width = `${Math.min(parseFloat(bar.dataset.pct) || 0, 100).toFixed(1)}%`;
-                }, 80);
+        // Animate the bar fill for the initially visible course
+        if (isInitialActive) {
+            requestAnimationFrame(() => {
+                clearTimeout(_initialBarTimer);
+                _initialBarTimer = setTimeout(() => {
+                    _initialBarTimer = null;
+                    if (!panel.isConnected || panel.style.display === 'none') return;
+                    const bar = overallCard.querySelector('.ff-bar-fill[data-pct]');
+                    const ptrMe = overallCard.querySelector('.ff-ptr-me[data-pct]');
+                    if (!bar) return;
+                    const target = `${Math.min(Math.max(parseFloat(bar.dataset.pct) || 0, 0), 100).toFixed(1)}%`;
+                    void bar.offsetWidth;
+                    bar.style.width = target;
+                    if (ptrMe) ptrMe.style.left = target;
+                }, 60);
             });
-        });
+        }
 
         // ─ Category cards grid ───────────────────────────────────────
         const grid = document.createElement('div');
@@ -2639,12 +2725,19 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
         }
         
         // Update bar fill
+        const clampedPctStr = Math.min(Math.max(overallPct, 0), 100).toFixed(1);
         const barFill = panel.querySelector('.ff-bar-fill');
-        if (barFill) barFill.style.width = `${Math.min(overallPct, 100).toFixed(1)}%`;
+        if (barFill) {
+            barFill.dataset.pct = clampedPctStr;
+            barFill.style.width = `${clampedPctStr}%`;
+        }
         
         // Update "me" pointer
         const ptrMe = panel.querySelector('.ff-ptr-me');
-        if (ptrMe) ptrMe.style.left = Math.min(overallPct, 100).toFixed(1) + '%';
+        if (ptrMe) {
+            ptrMe.dataset.pct = clampedPctStr;
+            ptrMe.style.left = `${clampedPctStr}%`;
+        }
         
         const ptrLabelMe = panel.querySelector('.ff-ptr-label-me');
         if (ptrLabelMe) ptrLabelMe.innerHTML = `&#9660; ${overallPct.toFixed(2)}%`;
@@ -2673,8 +2766,12 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
             const rightAvgText = panel.querySelector('.ff-right-avg-text strong');
             if (rightAvgText) rightAvgText.textContent = classAvgPct.toFixed(2) + '%';
             
+            const clampedAvgStr = Math.min(Math.max(classAvgPct, 0), 100).toFixed(1);
             const ptrAvg = panel.querySelector('.ff-ptr-avg');
-            if (ptrAvg) ptrAvg.style.left = Math.min(classAvgPct, 100).toFixed(1) + '%';
+            if (ptrAvg) {
+                ptrAvg.dataset.pct = clampedAvgStr;
+                ptrAvg.style.left = `${clampedAvgStr}%`;
+            }
             
             const ptrLabel = panel.querySelector('.ff-ptr-avg .ff-ptr-label');
             if (ptrLabel) ptrLabel.textContent = 'Class Avg ' + classAvgPct.toFixed(2) + '%';
@@ -3818,6 +3915,8 @@ function debounceSaveSelections() {
 
 window.ffCloseGpaPlanner = function(restoreFocus = false) {
     closeActiveCustomSelect(false);
+    clearTimeout(_gpaCloseTimer);
+    _gpaCloseTimer = null;
     const sidebar = document.getElementById('ff-gpa-sidebar');
     const backdrop = document.getElementById('ff-gpa-backdrop');
     if (window._ffGpaThemeHandler) {
@@ -3825,13 +3924,20 @@ window.ffCloseGpaPlanner = function(restoreFocus = false) {
         window._ffGpaThemeHandler = null;
     }
     if (backdrop) {
+        backdrop.dataset.ffClosing = '1';
         backdrop.classList.remove('open');
-        setTimeout(() => backdrop.remove(), 220);
     }
     if (sidebar) {
+        sidebar.dataset.ffClosing = '1';
         sidebar.classList.remove('open');
         sidebar.style.transform = 'translateX(100%)';
-        setTimeout(() => sidebar.remove(), 220);
+    }
+    if (backdrop || sidebar) {
+        _gpaCloseTimer = setTimeout(() => {
+            _gpaCloseTimer = null;
+            if (backdrop && backdrop.dataset.ffClosing === '1') backdrop.remove();
+            if (sidebar && sidebar.dataset.ffClosing === '1') sidebar.remove();
+        }, 310);
     }
     _gpaSidebarOpen = false;
     if (restoreFocus) {
@@ -3849,7 +3955,16 @@ window.ffToggleGpaPlanner = function(marksData) {
         window.ffCloseGpaPlanner(false);
         return;
     }
-    
+
+    // If user rapidly reopens while closing animation is running, clear old closing drawer cleanly
+    if (sidebar && sidebar.dataset.ffClosing === '1') {
+        clearTimeout(_gpaCloseTimer);
+        _gpaCloseTimer = null;
+        document.getElementById('ff-gpa-backdrop')?.remove();
+        sidebar.remove();
+        sidebar = null;
+    }
+
     // SPAM LOCK: Prevent multiple sidebars if clicked during animation/async load
     if (sidebar) return;
 
@@ -3913,6 +4028,7 @@ window.ffToggleGpaPlanner = function(marksData) {
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
                 if (!sidebar.isConnected || !_gpaSidebarOpen) return;
+                void sidebar.offsetWidth;
                 backdrop.classList.add('open');
                 sidebar.classList.add('open');
                 sidebar.style.transform = 'translateX(0)';
