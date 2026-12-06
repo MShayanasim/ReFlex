@@ -2207,6 +2207,12 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
     tabBar.setAttribute('role', 'tablist');
     tabBar.setAttribute('aria-label', 'Courses');
     tabBar.addEventListener('keydown', (e) => {
+        if (document.getElementById('ff-tutorial-overlay')) {
+            if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '].includes(e.key)) {
+                e.preventDefault();
+            }
+            return;
+        }
         const tabs = Array.from(tabBar.querySelectorAll('.ff-tab'));
         const cur = tabs.indexOf(document.activeElement);
         if (cur === -1 || tabs.length === 0) return;
@@ -3396,6 +3402,12 @@ function renderTranscriptDashboard(semesters) {
     tabsRow.setAttribute('aria-label', 'Semesters');
     tabsRow.style.marginBottom = '24px';
     tabsRow.addEventListener('keydown', (e) => {
+        if (document.getElementById('ff-tutorial-overlay')) {
+            if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '].includes(e.key)) {
+                e.preventDefault();
+            }
+            return;
+        }
         const tabs = Array.from(tabsRow.querySelectorAll('.ff-tab'));
         const cur = tabs.indexOf(document.activeElement);
         if (cur === -1 || tabs.length === 0) return;
@@ -3533,6 +3545,9 @@ window.ffRunTutorial = function() {
     overlay.id = 'ff-tutorial-overlay';
     overlay.style.cssText = 'position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.85); z-index: 100000; pointer-events: all; transition: opacity 0.3s ease; opacity: 0;';
     document.body.appendChild(overlay);
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.ff-course-tabs')) {
+        document.activeElement.blur();
+    }
 
     const steps = [];
     
