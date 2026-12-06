@@ -403,6 +403,8 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
 }
 .ff-cards-grid > .ff-card {
     min-width: 0;
+    container-type: inline-size;
+    container-name: ff-card;
 }
 @container ff-course-panel (min-width: 1560px) {
     .ff-cards-grid {
@@ -531,64 +533,81 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
     padding-top: 12px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
 }
 .ff-item-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(115px, 1.45fr) minmax(52px, 0.55fr) minmax(72px, 0.85fr) minmax(66px, 0.85fr) minmax(112px, 1.2fr);
     align-items: center;
-    flex-wrap: wrap;
-    gap: 6px 8px;
+    column-gap: clamp(10px, 2cqi, 22px);
+    row-gap: 4px;
     min-width: 0;
+    padding: 5px 8px;
+    border-left: 3px solid transparent;
+    border-radius: 6px;
     transition: background 0.15s;
 }
 .ff-item-label-cell {
     display: flex;
     align-items: center;
-    flex: 1 1 100px;
     min-width: 0;
 }
 .ff-item-weightage-cell {
-    flex: 0 0 auto;
+    justify-self: center;
     text-align: center;
 }
 .ff-item-val-cell {
-    flex: 0 0 auto;
-    min-width: 64px;
+    justify-self: end;
     text-align: right;
+    white-space: nowrap;
 }
 .ff-item-avg-cell {
-    flex: 0 0 auto;
-    min-width: 52px;
+    justify-self: end;
     text-align: right;
+    white-space: nowrap;
 }
 .ff-item-minmax-cell {
-    flex: 0 0 auto;
+    justify-self: end;
     text-align: right;
 }
-@media (max-width: 560px) {
+@container ff-card (max-width: 440px) {
+    .ff-item-row {
+        grid-template-columns: auto 1fr auto;
+        column-gap: 10px;
+        row-gap: 6px;
+    }
     .ff-item-label-cell {
-        flex: 1 1 100%;
+        grid-column: 1 / 3;
+        grid-row: 1;
     }
-    .ff-item-minmax {
-        margin-left: 0;
+    .ff-item-val-cell {
+        grid-column: 3;
+        grid-row: 1;
     }
-}
-/* Ensure label doesn't push weightage to extreme left */
-.ff-item-label {
-    min-width: 24px;
-    flex: 0 0 auto;
-}
-.ff-item-val {
-    min-width: 64px;
+    .ff-item-weightage-cell {
+        grid-column: 1;
+        grid-row: 2;
+        justify-self: start;
+    }
+    .ff-item-avg-cell {
+        grid-column: 2;
+        grid-row: 2;
+        justify-self: center;
+        text-align: center;
+    }
+    .ff-item-minmax-cell {
+        grid-column: 3;
+        grid-row: 2;
+        justify-self: end;
+    }
 }
 .ff-item-row.ff-item-below {
     background: rgba(254,226,226,0.5);
-    border-left: 3px solid #ef4444;
-    padding-left: 8px;
+    border-left-color: #ef4444;
 }
 .ff-item-label { font-weight: 500; color: #334155; }
 .ff-item-val   { font-weight: 600; color: #0f172a; font-variant-numeric: tabular-nums; }
-.ff-item-avg   { color: #475569; min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+.ff-item-avg   { color: #475569; text-align: right; font-variant-numeric: tabular-nums; }
 .ff-item-minmax {
     color: #0369a1;
     background: #e0f2fe;
@@ -596,7 +615,6 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
     border-radius: 4px;
     font-size: var(--ff-text-2xs, 11.5px);
     font-variant-numeric: tabular-nums;
-    margin-left: 4px;
     white-space: nowrap;
 }
 /* Per-item weightage pill */
