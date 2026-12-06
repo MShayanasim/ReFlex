@@ -12,37 +12,51 @@
     "scopes": ["https://www.googleapis.com/auth/userinfo.email"]
   },
   "action": {
-    "default_popup": "popup.html",
+    "default_popup": "src/popup/popup.html",
     "default_title": "ReFlex Settings"
   },
   "background": {
-    "service_worker": "background.js",
+    "service_worker": "src/background/background.js",
     "type": "module"
   },
   "content_scripts": [
     {
       "matches": ["*://flexstudent.nu.edu.pk/*"],
       "exclude_matches": ["*://flexstudent.nu.edu.pk/cdn-cgi/*"],
-      "css": ["styles.css"],
-      "js": ["ff-preload.js"],
+      "css": ["src/content/styles.css"],
+      "js": ["src/content/ff-preload.js"],
       "run_at": "document_start"
     },
     {
       "matches": ["*://flexstudent.nu.edu.pk/*"],
       "exclude_matches": ["*://flexstudent.nu.edu.pk/cdn-cgi/*"],
-      "js": ["ff-observer.js", "ff-attendance.js", "runMarks.js", "runTranscript.js", "ff-transcript-letter.js", "content.js", "ff-feedback.js"],
+      "js": [
+        "src/content/ff-observer.js",
+        "src/content/ff-attendance.js",
+        "src/content/runMarks.js",
+        "src/content/runTranscript.js",
+        "src/content/ff-transcript-letter.js",
+        "src/content/content.js",
+        "src/content/ff-feedback.js"
+      ],
       "run_at": "document_end"
     }
   ],
   "icons": {
-    "16": "reflex-icon-16.png",
-    "24": "reflex-icon-24.png",
-    "48": "reflex-icon-48.png",
-    "128": "reflex-icon-128.png"
+    "16": "assets/icons/reflex-icon-16.png",
+    "24": "assets/icons/reflex-icon-24.png",
+    "48": "assets/icons/reflex-icon-48.png",
+    "128": "assets/icons/reflex-icon-128.png"
   },
   "web_accessible_resources": [
     {
-      "resources": ["fonts/*", "ff-letter-messages.json", "reflex-icon-24.png", "reflex-icon-16.png", "recaptcha-themer.js"],
+      "resources": [
+        "assets/fonts/*",
+        "assets/data/ff-letter-messages.json",
+        "assets/icons/reflex-icon-24.png",
+        "assets/icons/reflex-icon-16.png",
+        "src/content/recaptcha-themer.js"
+      ],
       "matches": ["*://flexstudent.nu.edu.pk/*"]
     }
   ]

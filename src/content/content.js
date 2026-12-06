@@ -404,7 +404,7 @@ function ffInjectTopbarToggle() {
     const sw = document.createElement('div');
     sw.className = 'ff-switch' + (ffUIEnabled ? ' on' : '');
     sw.title = ffUIEnabled ? 'Switch to Original UI' : 'Switch to ReFlex UI';
-    const iconUrl = chrome.runtime.getURL('reflex-icon-24.png');
+    const iconUrl = chrome.runtime.getURL('assets/icons/reflex-icon-24.png');
     sw.innerHTML = `<div class="ff-switch-thumb"><img src="${iconUrl}" width="10" height="10" alt="R"></div>`;
     sw.addEventListener('click', () => {
         ffUIEnabled = !ffUIEnabled;
@@ -492,7 +492,7 @@ function ffInjectRecaptchaThemer() {
 
     // Inject main-world script to intercept grecaptcha
     const script = document.createElement('script');
-    script.src = chrome.runtime.getURL('recaptcha-themer.js');
+    script.src = chrome.runtime.getURL('src/content/recaptcha-themer.js');
     (document.head || document.documentElement).appendChild(script);
 
     // DOM Observer for existing/new recaptcha elements

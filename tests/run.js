@@ -29,17 +29,36 @@ function suite(group, name, fn) {
 }
 
 // ── 1. Syntax, JSON & Manifest Asset Checks ──────────────────────────────
-suite('Build', 'All root JS files pass node --check', () => {
-    const jsFiles = fs.readdirSync(ROOT).filter(f => f.endsWith('.js'));
-    assert.ok(jsFiles.length > 0, 'expected JS files in root');
+function collectJsFiles(dir) {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...collectJsFiles(full));
+        else if (entry.isFile() && entry.name.endsWith('.js')) out.push(full);
+    }
+    return out;
+}
+
+suite('Build', 'All extension JS files in src/ pass node --check', () => {
+    const jsFiles = collectJsFiles(path.join(ROOT, 'src'));
+    assert.ok(jsFiles.length > 0, 'expected JS files in src/');
     for (const file of jsFiles) {
-        execFileSync(process.execPath, ['--check', path.join(ROOT, file)], { stdio: 'pipe' });
+        execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
     }
 });
 
 suite('Build', 'manifest.json & ff-letter-messages.json are valid and assets exist', () => {
     const manifest = JSON.parse(readRootFile('manifest.json'));
     assert.strictEqual(manifest.manifest_version, 3);
+    if (manifest.action && manifest.action.default_popup) {
+        assert.ok(fs.existsSync(path.join(ROOT, manifest.action.default_popup)), `missing popup: ${manifest.action.default_popup}`);
+    }
+    if (manifest.background && manifest.background.service_worker) {
+        assert.ok(fs.existsSync(path.join(ROOT, manifest.background.service_worker)), `missing service_worker: ${manifest.background.service_worker}`);
+    }
+    for (const iconPath of Object.values(manifest.icons || {})) {
+        assert.ok(fs.existsSync(path.join(ROOT, iconPath)), `missing icon: ${iconPath}`);
+    }
     for (const entry of manifest.content_scripts || []) {
         for (const f of [...(entry.js || []), ...(entry.css || [])]) {
             assert.ok(fs.existsSync(path.join(ROOT, f)), `missing content_script asset: ${f}`);
@@ -52,12 +71,12 @@ suite('Build', 'manifest.json & ff-letter-messages.json are valid and assets exi
             }
         }
     }
-    const letterData = JSON.parse(readRootFile('ff-letter-messages.json'));
+    const letterData = JSON.parse(readRootFile('assets/data/ff-letter-messages.json'));
     assert.ok(Array.isArray(letterData.TIERS) && letterData.TIERS.length > 0, 'TIERS must be non-empty');
 });
 
 suite('Build', 'styles.css @font-face URLs use extension prefix and files exist', () => {
-    const css = readRootFile('styles.css');
+    const css = readRootFile('src/content/styles.css');
     const blocks = css.match(/@font-face\s*\{[^}]*\}/g) || [];
     assert.ok(blocks.length >= 6, `expected at least 6 @font-face blocks, found ${blocks.length}`);
     for (const block of blocks) {
@@ -73,7 +92,7 @@ suite('Build', 'styles.css @font-face URLs use extension prefix and files exist'
 });
 
 // ── 2. Marks & Weightage Reconciliation Tests ────────────────────────────
-const contentJs = readRootFile('content.js');
+const contentJs = readRootFile('src/content/content.js');
 
 function loadWeightHelpers() {
     const startIdx = contentJs.indexOf('function applyBestOfNPreprocessing(marksData)');
@@ -618,7 +637,7 @@ suite('CGPA', '8. 8-tier color & glow scale across dark and light mode', () => {
 
 // ── 4. Attendance Tier & 100% Green Messages Tests ───────────────────────
 function loadAttendanceHelpers() {
-    const attJs = readRootFile('ff-attendance.js');
+    const attJs = readRootFile('src/content/ff-attendance.js');
     const start = attJs.indexOf('const DESI_WARNS');
     const end = attJs.indexOf('// ── Build and inject');
     if (start === -1 || end === -1 || end <= start) {

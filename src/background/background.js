@@ -412,7 +412,7 @@ async function sendEmailSecurely(userEmail, messageStr, itemsSent) {
                     chrome.storage.local.set({ email_auth_notified_time: Date.now() });
                     chrome.notifications.create({
                         type: 'basic',
-                        iconUrl: 'reflex-icon-128.png',
+                        iconUrl: 'assets/icons/reflex-icon-128.png',
                         title: 'ReFlex Email Alert',
                         message: 'Failed to send email: Your Google session expired. Please open the ReFlex popup to log in again.'
                     });
@@ -436,7 +436,7 @@ async function sendEmailSecurely(userEmail, messageStr, itemsSent) {
                 console.error("ReFlex Background: Email Failed!", errText);
                 chrome.notifications.create({
                     type: 'basic',
-                    iconUrl: 'reflex-icon-128.png',
+                    iconUrl: 'assets/icons/reflex-icon-128.png',
                     title: 'ReFlex Email Failed',
                     message: 'Server error: ' + errText
                 });
@@ -603,7 +603,7 @@ async function ensureOffscreenDocument() {
             return;
         }
         await chrome.offscreen.createDocument({
-            url: 'offscreen.html',
+            url: 'src/offscreen/offscreen.html',
             reasons: ['DOM_PARSER'],
             justification: 'Parse university marks HTML string and generate transcript PDFs in the background'
         });
