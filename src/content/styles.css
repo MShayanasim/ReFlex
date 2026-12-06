@@ -3162,10 +3162,20 @@ html.ff-dark .m-topbar__user-profile .m-dropdown__body .btn {
     padding: 9px 14px !important;
     box-shadow: none !important;
 }
+html.ff-enabled .m-topbar__user-profile .m-dropdown__body .btn > span,
+html.ff-dark .m-topbar__user-profile .m-dropdown__body .btn > span {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 8px !important;
+}
+html.ff-enabled:not(.ff-dark) .m-topbar__user-profile .m-dropdown__body .btn,
+html.ff-enabled:not(.ff-dark) .m-topbar__user-profile .m-dropdown__body .btn * {
+    color: #b91c1c !important;
+}
 html.ff-enabled:not(.ff-dark) .m-topbar__user-profile .m-dropdown__body .btn {
     background: rgba(239, 68, 68, 0.1) !important;
     border: 1px solid rgba(220, 38, 38, 0.3) !important;
-    color: #b91c1c !important;
 }
 html.ff-enabled:not(.ff-dark) .m-topbar__user-profile .m-dropdown__body .btn:hover {
     background: rgba(239, 68, 68, 0.16) !important;
@@ -3176,9 +3186,15 @@ html.ff-dark .m-topbar__user-profile .m-dropdown__body .btn {
     border: 1px solid rgba(248, 113, 113, 0.35) !important;
     color: #F87171 !important;
 }
+html.ff-dark .m-topbar__user-profile .m-dropdown__body .btn * {
+    color: #F87171 !important;
+}
 html.ff-dark .m-topbar__user-profile .m-dropdown__body .btn:hover {
     background: rgba(248, 113, 113, 0.2) !important;
     border-color: #F87171 !important;
+}
+html.ff-dark .m-topbar__user-profile .m-dropdown__body .btn:hover * {
+    color: #FCA5A5 !important;
 }
 
 html.ff-dark .m-dropdown__header {
@@ -3199,22 +3215,26 @@ html.ff-dark .m-nav .m-nav__item > .m-nav__link .m-nav__link-icon {
 html.ff-dark .m-nav .m-nav__item > .m-nav__link:hover {
     background-color: #162544 !important;
 }
+html.ff-dark .m-topbar__user-profile .m-nav .m-nav__item > .m-nav__link:hover .m-nav__link-text,
+html.ff-dark .m-topbar__user-profile .m-nav .m-nav__item > .m-nav__link:hover .m-nav__link-icon {
+    color: #38BDF8 !important;
+}
 
 html.ff-dark .m-dropdown.m-dropdown--arrow .m-dropdown__arrow {
     color: #0D182B !important;
 }
 
-/* Ensure buttons (like Logout) inside dropdown are crisp */
-html.ff-dark .m-dropdown__body .btn {
+/* Ensure buttons inside non-profile portal dropdowns remain crisp */
+html.ff-dark .m-dropdown:not(.m-topbar__user-profile) .m-dropdown__body .btn {
     background-color: #38BDF8 !important;
     border-color: #38BDF8 !important;
     color: #0B1324 !important;
     font-weight: 700 !important;
 }
-html.ff-dark .m-dropdown__body .btn:hover {
+html.ff-dark .m-dropdown:not(.m-topbar__user-profile) .m-dropdown__body .btn:hover {
     background-color: #7DD3FC !important;
 }
-html.ff-dark .m-dropdown__body .btn * {
+html.ff-dark .m-dropdown:not(.m-topbar__user-profile) .m-dropdown__body .btn * {
     color: #0B1324 !important;
 }
 
