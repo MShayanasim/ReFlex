@@ -3752,11 +3752,36 @@ window.ffRunTutorial = function() {
         }
 
         if (currentStep >= steps.length) {
+            closeActiveCustomSelect(false);
+            const openUpdates = document.querySelector('.ff-updates-drawer.open');
+            if (openUpdates) {
+                openUpdates.classList.remove('open');
+                const trig = document.getElementById('ff-updates-trigger-btn');
+                if (trig) {
+                    trig.classList.remove('open');
+                    trig.setAttribute('aria-expanded', 'false');
+                }
+            }
             cleanup();
             return;
         }
 
         const step = steps[currentStep];
+        closeActiveCustomSelect(false);
+        if (step.title !== 'GPA Planner' && step.title !== 'GPA Planner Dashboard' && _gpaSidebarOpen && window.ffCloseGpaPlanner) {
+            window.ffCloseGpaPlanner(false);
+        }
+        if (step.title !== 'Smart Notifications') {
+            const openUpdates = document.querySelector('.ff-updates-drawer.open');
+            if (openUpdates) {
+                openUpdates.classList.remove('open');
+                const trig = document.getElementById('ff-updates-trigger-btn');
+                if (trig) {
+                    trig.classList.remove('open');
+                    trig.setAttribute('aria-expanded', 'false');
+                }
+            }
+        }
         activeEl = step.el;
         
         activeOrigZ = activeEl.style.zIndex;
