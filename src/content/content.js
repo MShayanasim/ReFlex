@@ -3573,7 +3573,7 @@ window.ffRunTutorial = function() {
         activeOrigPos = activeEl.style.position;
         const compPos = window.getComputedStyle(activeEl).position;
         if (compPos === 'static') activeEl.style.position = 'relative';
-        activeEl.style.zIndex = '100000';
+        activeEl.style.zIndex = '100001';
         
         activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
