@@ -85,3 +85,9 @@ Major release upgrading performance, bundle size, academic accuracy, visual poli
 ### 🧪 Verification
 
 - Added permanent zero-dependency regression suite (`tests/run.js`) covering **40 automated checks** across Build/Manifest, Marks weight reconciliation, Best-of-N drops, Transcript & GPA Planner CGPA repeat-course math, strict SPA routing, Offscreen & Transcript parsers, and Attendance edge cases (`node tests/run.js` → **40/40 passed, 0 failed**).
+
+---
+
+### 🤝 Credits
+
+- Special thanks to [**Sameer**](https://github.com/MSameer0) for contributing to ReFlex v3.0.0.
