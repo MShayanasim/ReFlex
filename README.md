@@ -1,11 +1,11 @@
-### ReFlex — Better Flex for FAST-NUCES Students
+# ReFlex — FAST-NUCES Flex Portal Chrome Extension
 
 [![Chrome Web Store Version](https://img.shields.io/chrome-web-store/v/hljpjnkdjelocgcgocknamkjafgbfkfg.svg?label=Chrome%20Web%20Store&color=blue&logo=googlechrome&logoColor=white&style=for-the-badge)](https://chromewebstore.google.com/detail/reflex/hljpjnkdjelocgcgocknamkjafgbfkfg)
 [![Tutorial/Showcase](https://img.shields.io/badge/Tutorial%2FShowcase-Watch_Video-red?logo=youtube&logoColor=white&style=for-the-badge)](https://drive.google.com/file/d/1lry20sllleA1AT1_nennfn8N0foRct6B/view?usp=sharing)
 
 The official FAST Flex portal works. It just barely does.
 
-ReFlex is a Chrome Extension that completely replaces the Flex student portal experience with a handcrafted, premium dashboard. Built by a FAST student, for FAST students — every single feature was designed to solve a real frustration with the original UI.
+ReFlex is a Chrome extension for the FAST-NUCES FlexStudent portal that completely replaces the official Flex experience with a handcrafted, premium dashboard. Built by a FAST student, for FAST students — every single feature was designed to solve a real frustration with the original UI.
 
 ---
 
