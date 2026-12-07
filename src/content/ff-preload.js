@@ -17,7 +17,15 @@
         if (uiEnabled) {
             root.classList.add('ff-enabled');
             const url = location.href.toLowerCase();
-            if (url.includes('marks') || url.includes('transcript')) {
+            const route = (location.pathname + location.hash)
+                .replace(/#/g, '')
+                .replace(/^\/+/, '')
+                .replace(/\/+$/, '')
+                .split('?')[0]
+                .toLowerCase();
+            const isMarks = route === 'student/marks' || route === 'student/studentmarks' || (route.includes('marks') && !route.includes('plo'));
+            const isTranscript = route === 'student/transcript' || route === 'transcript';
+            if (isMarks || isTranscript) {
                 root.classList.add('ff-veil-native');
             }
             if (!path.includes('/login') && !url.includes('/login')) {

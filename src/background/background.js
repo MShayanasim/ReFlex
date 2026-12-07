@@ -27,6 +27,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
         checkGradesInBackground();
     } else if (alarm.name === "emailQueueCheck") {
         processEmailQueue();
+    } else if (alarm.name === "closeOffscreen") {
+        closeOffscreenIfIdle();
     }
 });
 
@@ -83,19 +85,52 @@ function runEmailQueueMutation(task) {
 
 // We can also allow the popup or content script to trigger actions
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    if (request.action === 'silentBackgroundSync') {
+    if (sender && sender.id && sender.id !== chrome.runtime.id) return;
+
+    if (request.action === 'LOGOUT_OAUTH') {
+        (async () => {
+            try {
+                const res = await storageLocalGet(['authToken', 'refreshToken', 'ff_auth_epoch']);
+                const nextEpoch = (Number(res.ff_auth_epoch) || 0) + 1;
+                await storageLocalSet({ ff_auth_epoch: nextEpoch });
+                const tokenToRevoke = res.refreshToken || res.authToken;
+                await storageLocalRemove([
+                    'userEmail', 'isLoggedIn', 'authToken', 'tokenExpiry', 'refreshToken',
+                    'pending_email_queue', 'email_queue_start_time',
+                    'email_auth_notified_time', 'email_error_notified_time'
+                ]);
+                if (tokenToRevoke) {
+                    fetch('https://oauth2.googleapis.com/revoke', {
+                        method: 'POST',
+                        mode: 'no-cors',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        body: new URLSearchParams({ token: tokenToRevoke }).toString()
+                    }).catch(() => {});
+                }
+                sendResponse({ ok: true });
+            } catch (e) {
+                console.error('ReFlex Background: Logout cleanup failed', e);
+                sendResponse({ ok: false });
+            }
+        })();
+        return true;
+    } else if (request.action === 'silentBackgroundSync') {
         const now = Date.now();
         chrome.storage.local.get(['ff_last_silent_sync'], (res) => {
             const lastSync = res.ff_last_silent_sync || 0;
             if (now - lastSync > 15000) { // 15 seconds throttle
                 chrome.storage.local.set({ ff_last_silent_sync: now });
-                checkGradesInBackground();
+                Promise.resolve(checkGradesInBackground())
+                    .finally(() => sendResponse({ status: "completed" }));
+            } else {
+                sendResponse({ status: "throttled" });
             }
         });
-        sendResponse({ status: "started_or_throttled" });
+        return true;
     } else if (request.action === 'triggerBackgroundCheck') {
-        checkGradesInBackground();
-        sendResponse({ status: "started" });
+        Promise.resolve(checkGradesInBackground())
+            .finally(() => sendResponse({ status: "completed" }));
+        return true;
     } else if (request.action === 'syncSpecificSemester') {
         if (self.isManualSyncing) {
             sendResponse({ status: "locked" });
@@ -104,6 +139,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         self.isManualSyncing = true;
         const sId = request.semId;
         (async () => {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 15000);
             try {
                 const reqTokenObj = await chrome.storage.local.get('ff_request_token');
                 const token = reqTokenObj.ff_request_token || '';
@@ -117,11 +154,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 const url = (sId === 'unknown') ? 'https://flexstudent.nu.edu.pk/Student/Marks' : 'https://flexstudent.nu.edu.pk/Student/StudentMarks';
                 const options = {
                     method: sId === 'unknown' ? 'GET' : 'POST',
-                    headers: sId === 'unknown' ? undefined : { 'Content-Type': 'application/x-www-form-urlencoded' }
+                    headers: sId === 'unknown' ? undefined : { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    signal: controller.signal
                 };
                 if (sId !== 'unknown') options.body = postBody.toString();
                 
                 const res = await fetch(url, options);
+                clearTimeout(timeoutId);
                 if (!res.ok) throw new Error('Fetch failed');
                 const html = await res.text();
                 if (isAuthOrChallengeHtml(res, html)) {
@@ -132,14 +171,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     throw new Error('Offscreen HTML parse failed');
                 }
                 const marksData = result.marksData || [];
+                const studentId = request.studentId || result.studentId || null;
                 const hasValidPortalMarkers = /no record found|id=["']?m_header["']?|id=["']?m_aside_left["']?|name=["']?semid["']?/i.test(html);
                 if (marksData.length === 0 && !hasValidPortalMarkers) {
                     throw new Error('Unexpected empty marks response');
                 }
                 
-                diffQueue = diffQueue.then(() => {
+                await (diffQueue = diffQueue.then(() => {
                     return new Promise((resolveNext) => {
-                        _robustDiffAndSave(marksData, sId, request.semName || sId, (changedKeysSet, allUpdates, hasRealChanges) => {
+                        _robustDiffAndSave(marksData, sId, request.semName || sId, studentId, () => {
                             if (sender && sender.tab) {
                                 chrome.tabs.sendMessage(sender.tab.id, {
                                     action: 'SYNC_COMPLETED',
@@ -147,7 +187,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                                     marksData: marksData
                                 }).catch(() => {});
                             }
-                            self.isManualSyncing = false;
                             resolveNext();
                         });
                     });
@@ -156,38 +195,44 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     if (sender && sender.tab) {
                         chrome.tabs.sendMessage(sender.tab.id, { action: 'SYNC_COMPLETED', error: true }).catch(() => {});
                     }
-                    self.isManualSyncing = false;
-                });
-            } catch(e) {
+                }));
+                sendResponse({ status: "completed" });
+            } catch (e) {
                 console.error("ReFlex Sync Error", e);
                 if (sender && sender.tab) {
                     chrome.tabs.sendMessage(sender.tab.id, { action: 'SYNC_COMPLETED', error: true }).catch(() => {});
                 }
+                sendResponse({ status: "error" });
+            } finally {
+                clearTimeout(timeoutId);
                 self.isManualSyncing = false;
             }
         })();
-        sendResponse({ status: "started" });
+        return true;
     } else if (request.action === 'triggerEmailQueue') {
-        processEmailQueue();
-        sendResponse({ status: "started" });
+        Promise.resolve(processEmailQueue())
+            .finally(() => sendResponse({ status: "completed" }));
+        return true;
     } else if (request.action === 'queueEmail') {
-        queueEmailUpdates(request.updates);
-        sendResponse({ status: "queued" });
+        Promise.resolve(queueEmailUpdates(request.updates))
+            .finally(() => sendResponse({ status: "queued" }));
+        return true;
     } else if (request.action === 'markAsRead') {
-        processMarkAsRead(request.uiKeys, request.queueStrings, request.semesterId || 'unknown')
+        processMarkAsRead(request.uiKeys, request.queueStrings, request.semesterId || 'unknown', request.studentId || null)
             .then(() => sendResponse({ status: "processed" }))
             .catch((e) => {
                 console.error("ReFlex Background: Mark as read failed", e);
                 sendResponse({ status: "failed" });
             });
         return true;
-        } else if (request.action === 'processDiff') {
+    } else if (request.action === 'processDiff') {
         const semId = request.semesterId || 'unknown';
         const semName = request.semesterName || semId;
+        const studentId = request.studentId || null;
         diffQueue = diffQueue.then(() => {
             return new Promise((resolveNext) => {
                 try {
-                    _robustDiffAndSave(request.marksData, semId, semName, (changedKeysSet, allUpdates) => {
+                    _robustDiffAndSave(request.marksData, semId, semName, studentId, (changedKeysSet, allUpdates) => {
                         sendResponse({ changedKeys: Array.from(changedKeysSet), allUpdates });
                         resolveNext();
                     });
@@ -221,7 +266,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 });
 
-function processMarkAsRead(uiKeys, queueStrings, semesterId) {
+function processMarkAsRead(uiKeys, queueStrings, semesterId, studentId = null) {
     uiKeys = Array.isArray(uiKeys) ? uiKeys : [];
     queueStrings = Array.isArray(queueStrings) ? queueStrings : [];
 
@@ -240,41 +285,35 @@ function processMarkAsRead(uiKeys, queueStrings, semesterId) {
         }
     });
 
-    // 2. Remove Badges from UI (prefix keys with semester)
-    const badgeSemPrefix = semesterId + '::';
+    // 2. Remove Badges from UI
     const badgeRemoval = diffQueue = diffQueue.then(() => {
         return new Promise((resolve) => {
-            _readStorage(allStored => {
-                let badges = allStored.ff_badge_timestamps || {};
+            _readStorage(async (allStored) => {
+                const studentScope = normalizeStudentScope(studentId) || normalizeStudentScope(allStored.ff_active_student_id) || 'default';
+                const badgeSemPrefix = `${studentScope}::${semesterId}::`;
+                const legacySemPrefix = `${semesterId}::`;
+                let badges = { ...(allStored.ff_badge_timestamps || {}) };
                 let changed = false;
                 
                 uiKeys.forEach(key => {
-                    // Try with semester prefix first, then raw key for backward compat
-                    const prefixedKey = badgeSemPrefix + key;
-                    if (badges[prefixedKey]) {
-                        delete badges[prefixedKey];
-                        changed = true;
-                    } else if (badges[key]) {
+                    const scopedKey = `${badgeSemPrefix}${key}`;
+                    const legacyKey = `${legacySemPrefix}${key}`;
+                    if (badges[key]) {
                         delete badges[key];
+                        changed = true;
+                    } else if (badges[scopedKey]) {
+                        delete badges[scopedKey];
+                        changed = true;
+                    } else if (badges[legacyKey]) {
+                        delete badges[legacyKey];
                         changed = true;
                     }
                 });
 
                 if (changed) {
-                    try {
-                        chrome.storage.sync.set({ ff_badge_timestamps: badges }, () => {
-                            if (chrome.runtime.lastError) {
-                                chrome.storage.local.set({ ff_badge_timestamps: badges });
-                            }
-                            resolve();
-                        });
-                    } catch (e) {
-                        chrome.storage.local.set({ ff_badge_timestamps: badges });
-                        resolve();
-                    }
-                } else {
-                    resolve();
+                    await writeBadges(badges);
                 }
+                resolve();
             });
         });
     }).catch(e => { console.error('ReFlex Background: diffQueue recovered from error:', e); return Promise.resolve(); });
@@ -283,9 +322,9 @@ function processMarkAsRead(uiKeys, queueStrings, semesterId) {
 }
 
 function queueEmailUpdates(updatesArray) {
-    if (!Array.isArray(updatesArray) || updatesArray.length === 0) return;
+    if (!Array.isArray(updatesArray) || updatesArray.length === 0) return Promise.resolve();
 
-    runEmailQueueMutation(async () => {
+    return runEmailQueueMutation(async () => {
         const res = await storageLocalGet(['pending_email_queue', 'email_queue_start_time']);
         let queue = res.pending_email_queue || [];
         let startTime = res.email_queue_start_time || Date.now();
@@ -345,10 +384,13 @@ async function processEmailQueue() {
 
 const OAUTH_CLIENT_ID = '650320840540-bjo54gekj5o1m0s5cmekiq6c86op2f5e.apps.googleusercontent.com';
 
-function getValidToken(callback) {
-    chrome.storage.local.get(['authToken', 'tokenExpiry', 'refreshToken'], (res) => {
+function getValidToken(callback, opts = {}) {
+    const forceRefresh = Boolean(opts && opts.forceRefresh);
+    chrome.storage.local.get(['authToken', 'tokenExpiry', 'refreshToken', 'ff_auth_epoch'], (res) => {
+        const startEpoch = Number(res.ff_auth_epoch) || 0;
+
         // If token exists and hasn't expired (with 5 min buffer)
-        if (res.authToken && res.tokenExpiry && Date.now() < res.tokenExpiry - 300000) {
+        if (!forceRefresh && res.authToken && res.tokenExpiry && Date.now() < res.tokenExpiry - 300000) {
             callback(res.authToken);
             return;
         }
@@ -373,6 +415,13 @@ function getValidToken(callback) {
             if (!tokenResponse.ok) {
                 const errTxt = await tokenResponse.text();
                 console.error("ReFlex Background: Silent token refresh failed on worker.", errTxt);
+                // Clear stored auth when Google permanently revokes/invalidates the grant
+                if (tokenResponse.status === 400 && /invalid_grant|unauthorized_client/i.test(errTxt)) {
+                    await storageLocalRemove([
+                        'userEmail', 'isLoggedIn', 'authToken', 'tokenExpiry', 'refreshToken',
+                        'pending_email_queue', 'email_queue_start_time'
+                    ]).catch(() => {});
+                }
                 callback(null);
                 return;
             }
@@ -381,11 +430,23 @@ function getValidToken(callback) {
             const expiresIn = tokenData.expires_in || 3599;
 
             if (newAccessToken) {
-                chrome.storage.local.set({
-                    authToken: newAccessToken,
-                    tokenExpiry: Date.now() + (expiresIn * 1000)
-                }, () => {
-                    callback(newAccessToken);
+                // Ensure the user did not log out while the refresh request was in flight
+                chrome.storage.local.get(['ff_auth_epoch'], (latest) => {
+                    const currentEpoch = Number(latest && latest.ff_auth_epoch) || 0;
+                    if (currentEpoch !== startEpoch) {
+                        callback(null);
+                        return;
+                    }
+                    const updates = {
+                        authToken: newAccessToken,
+                        tokenExpiry: Date.now() + (expiresIn * 1000)
+                    };
+                    if (tokenData.refresh_token) {
+                        updates.refreshToken = tokenData.refresh_token;
+                    }
+                    chrome.storage.local.set(updates, () => {
+                        callback(newAccessToken);
+                    });
                 });
             } else {
                 callback(null);
@@ -398,11 +459,11 @@ function getValidToken(callback) {
     });
 }
 
-function getValidTokenPromise() {
-    return new Promise((resolve) => getValidToken(resolve));
+function getValidTokenPromise(opts = {}) {
+    return new Promise((resolve) => getValidToken(resolve, opts));
 }
 
-async function sendEmailSecurely(userEmail, messageStr, itemsSent) {
+async function sendEmailSecurely(userEmail, messageStr, itemsSent, retriedAuth = false) {
     const token = await getValidTokenPromise();
         if (!token) {
             console.error("ReFlex Background: Could not get auth token for email. User might be logged out.");
@@ -431,14 +492,28 @@ async function sendEmailSecurely(userEmail, messageStr, itemsSent) {
             body: JSON.stringify({ email: userEmail, message: messageStr })
         });
 
+            if (r.status === 401 && !retriedAuth) {
+                await storageLocalRemove(['authToken', 'tokenExpiry']).catch(() => {});
+                const refreshed = await getValidTokenPromise({ forceRefresh: true });
+                if (refreshed) {
+                    return sendEmailSecurely(userEmail, messageStr, itemsSent, true);
+                }
+            }
+
             if (!r.ok) {
                 const errText = await r.text();
-                console.error("ReFlex Background: Email Failed!", errText);
-                chrome.notifications.create({
-                    type: 'basic',
-                    iconUrl: 'assets/icons/reflex-icon-128.png',
-                    title: 'ReFlex Email Failed',
-                    message: 'Server error: ' + errText
+                console.error("ReFlex Background: Email Failed!", r.status, errText);
+                chrome.storage.local.get(['email_error_notified_time'], (res) => {
+                    const lastNotified = (res && res.email_error_notified_time) || 0;
+                    if (Date.now() - lastNotified > 12 * 60 * 60 * 1000) {
+                        chrome.storage.local.set({ email_error_notified_time: Date.now() });
+                        chrome.notifications.create({
+                            type: 'basic',
+                            iconUrl: 'assets/icons/reflex-icon-128.png',
+                            title: 'ReFlex Email Delayed',
+                            message: 'Could not deliver grade alert email right now. ReFlex will retry automatically.'
+                        });
+                    }
                 });
                 return { ok: false, reason: 'server-error' };
             } else {
@@ -451,11 +526,12 @@ async function sendEmailSecurely(userEmail, messageStr, itemsSent) {
                     let remainingQueue = currentQueue.filter(item => !sentSet.has(item));
                     
                     if (remainingQueue.length > 0) {
-                        // Keep new items that arrived, but reset the timer so they wait their own 2 mins
+                        // Keep new items that arrived and schedule another delayed send
                         await storageLocalSet({ 
                             pending_email_queue: remainingQueue,
                             email_queue_start_time: Date.now()
                         });
+                        chrome.alarms.create('emailQueueCheck', { delayInMinutes: 30 });
                     } else {
                         await storageLocalRemove(['pending_email_queue', 'email_queue_start_time']);
                     }
@@ -513,19 +589,20 @@ async function checkGradesInBackground() {
         const result = await parseHtmlOffscreen(html);
         const marksData = result?.marksData || result;  // Handle both new {marksData, semesterInfo} and legacy array format
         const semesterInfo = result?.semesterInfo || null;
+        const parsedStudentId = result?.studentId || null;
         const defaultSemId = semesterInfo?.selectedId || 'unknown';
         const defaultSemName = semesterInfo?.selectedName || 'Current Semester';
 
-        const processSemester = (mData, sId, sName) => {
+        const processSemester = (mData, sId, sName, sStudentId) => {
             if (!mData || mData.length === 0) {
                 console.log('ReFlex Background: Semester', sId, 'has no data. Skipping diff.');
                 return;
             }
             diffQueue = diffQueue.then(() => {
                 return new Promise((resolveNext) => {
-                    _robustDiffAndSave(mData, sId, sName, (changedKeysSet, allUpdates, hasRealChanges) => {
+                    _robustDiffAndSave(mData, sId, sName, sStudentId, (changedKeysSet, allUpdates, hasRealChanges) => {
                         if (hasRealChanges) {
-                            chrome.tabs.query({ url: "*://flexstudent.nu.edu.pk/*" }, (tabs) => {
+                            chrome.tabs.query({ url: "https://flexstudent.nu.edu.pk/*" }, (tabs) => {
                                 tabs.forEach(tab => {
                                     chrome.tabs.sendMessage(tab.id, { action: 'NEW_MARKS_DATA', semId: sId, marksData: mData }).catch(() => {});
                                 });
@@ -538,7 +615,7 @@ async function checkGradesInBackground() {
         };
 
         // 1. Process the default semester
-        processSemester(marksData, defaultSemId, defaultSemName);
+        processSemester(marksData, defaultSemId, defaultSemName, parsedStudentId);
 
         // 2. Process the previous semester ONLY if the current one is completely empty (no courses).
         // This optimizes performance because previous semesters don't get updates once the new one starts.
@@ -564,7 +641,7 @@ async function checkGradesInBackground() {
                         if (!isAuthOrChallengeHtml(oldRes, oldHtml)) {
                             const oldResult = await parseHtmlOffscreen(oldHtml);
                             const oldMarksData = oldResult?.marksData || oldResult;
-                            processSemester(oldMarksData, prevSemOpt.id, prevSemOpt.name);
+                            processSemester(oldMarksData, prevSemOpt.id, prevSemOpt.name, oldResult?.studentId || parsedStudentId);
                         }
                     }
                 } catch (err) {
@@ -590,42 +667,64 @@ function runOffscreenLifecycle(task) {
     return next;
 }
 
+async function hasOffscreenDocument() {
+    const offscreenUrl = chrome.runtime.getURL('src/offscreen/offscreen.html');
+    if (typeof chrome.runtime.getContexts === 'function') {
+        const existingContexts = await chrome.runtime.getContexts({
+            contextTypes: ['OFFSCREEN_DOCUMENT'],
+            documentUrls: [offscreenUrl]
+        });
+        return existingContexts.length > 0;
+    }
+    if (self.clients && typeof self.clients.matchAll === 'function') {
+        const matchedClients = await self.clients.matchAll({ includeUncontrolled: true });
+        return matchedClients.some(client => client.url === offscreenUrl);
+    }
+    return false;
+}
+
+async function closeOffscreenIfIdle() {
+    if (offscreenLockCount > 0) return;
+    await runOffscreenLifecycle(async () => {
+        if (offscreenLockCount > 0) return;
+        try {
+            if (await hasOffscreenDocument()) {
+                await chrome.offscreen.closeDocument();
+            }
+        } catch (e) {}
+    });
+}
+
 async function ensureOffscreenDocument() {
     if (offscreenIdleTimer) {
         clearTimeout(offscreenIdleTimer);
         offscreenIdleTimer = null;
     }
+    try { chrome.alarms.clear('closeOffscreen'); } catch (e) {}
     return runOffscreenLifecycle(async () => {
-        const existingContexts = await chrome.runtime.getContexts({
-            contextTypes: ['OFFSCREEN_DOCUMENT']
-        });
-        if (existingContexts.length > 0) {
+        if (await hasOffscreenDocument()) {
             return;
         }
-        await chrome.offscreen.createDocument({
-            url: 'src/offscreen/offscreen.html',
-            reasons: ['DOM_PARSER'],
-            justification: 'Parse university marks HTML string and generate transcript PDFs in the background'
-        });
+        try {
+            await chrome.offscreen.createDocument({
+                url: 'src/offscreen/offscreen.html',
+                reasons: ['DOM_PARSER'],
+                justification: 'Parse university marks HTML string and generate transcript PDFs in the background'
+            });
+        } catch (e) {
+            if (!String(e && e.message || e).includes('Only a single offscreen document')) {
+                throw e;
+            }
+        }
     });
 }
 
 function scheduleOffscreenClose() {
     if (offscreenIdleTimer) clearTimeout(offscreenIdleTimer);
+    try { chrome.alarms.create('closeOffscreen', { delayInMinutes: 1 }); } catch (e) {}
     offscreenIdleTimer = setTimeout(() => {
         offscreenIdleTimer = null;
-        if (offscreenLockCount > 0) return;
-        runOffscreenLifecycle(async () => {
-            if (offscreenLockCount > 0) return;
-            try {
-                const existingContexts = await chrome.runtime.getContexts({
-                    contextTypes: ['OFFSCREEN_DOCUMENT']
-                });
-                if (existingContexts.length > 0) {
-                    await chrome.offscreen.closeDocument();
-                }
-            } catch (e) {}
-        });
+        closeOffscreenIfIdle();
     }, 5000);
 }
 
@@ -652,13 +751,24 @@ async function sendToOffscreen(message) {
 async function parseHtmlOffscreen(html) {
     const response = await sendToOffscreen({ type: 'PARSE_MARKS', html: html });
     if (response && response.success) {
-        return { marksData: response.marksData, semesterInfo: response.semesterInfo || null };
+        return {
+            marksData: response.marksData,
+            semesterInfo: response.semesterInfo || null,
+            studentId: response.studentId || null
+        };
     }
     return null;
 }
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const SYNC_ITEM_LIMIT = 7500;
+const UTF8_ENCODER = new TextEncoder();
+
+function normalizeStudentScope(raw) {
+    if (!raw || typeof raw !== 'string') return null;
+    const cleaned = raw.trim().replace(/\s+/g, '_').replace(/[:|]/g, '_');
+    return cleaned && cleaned !== 'default' ? cleaned : null;
+}
 
 function buildSnapshotKey(courseName, catName, itemLabel) {
     return `${catName}||${itemLabel}`;
@@ -668,10 +778,12 @@ function _readStorage(callback) {
     chrome.storage.local.get(null, localStored => {
         if (chrome.runtime.lastError) localStored = {};
         try {
-            chrome.storage.sync.get(['ff_badge_timestamps'], syncStored => {
+            chrome.storage.sync.get(['ff_badge_timestamps', 'ff_badge_timestamps_updated_at'], syncStored => {
                 if (chrome.runtime.lastError) syncStored = {};
                 const merged = { ...localStored };
-                if (syncStored.ff_badge_timestamps) {
+                const syncUpdatedAt = Number(syncStored.ff_badge_timestamps_updated_at) || 0;
+                const localUpdatedAt = Number(localStored.ff_badge_timestamps_updated_at) || 0;
+                if (syncStored.ff_badge_timestamps && syncUpdatedAt >= localUpdatedAt) {
                     merged.ff_badge_timestamps = syncStored.ff_badge_timestamps;
                 }
                 callback(merged);
@@ -718,18 +830,22 @@ function _migrateSnapsFromSync(localStored, onDone) {
     }
 }
 
+function _utf8ByteLength(str) {
+    return UTF8_ENCODER.encode(str).length;
+}
+
 function _trimForSync(badges) {
-    let json = JSON.stringify(badges);
-    if (json.length <= SYNC_ITEM_LIMIT) return badges;
+    const json = JSON.stringify(badges);
+    if (_utf8ByteLength(json) + 24 <= SYNC_ITEM_LIMIT) return badges;
 
     const entries = Object.entries(badges).sort((a, b) => a[1].timestamp - b[1].timestamp);
     const trimmed = {};
-    let currentLen = 2;
+    let currentLen = 2 + 24;
     
     for (let i = entries.length - 1; i >= 0; i--) {
         const keyStr = JSON.stringify(entries[i][0]);
         const valStr = JSON.stringify(entries[i][1]);
-        const addedLen = keyStr.length + valStr.length + 1;
+        const addedLen = _utf8ByteLength(keyStr) + _utf8ByteLength(valStr) + 1;
         const commaLen = Object.keys(trimmed).length === 0 ? 0 : 1;
         
         if (currentLen + addedLen + commaLen > SYNC_ITEM_LIMIT) break;
@@ -740,47 +856,109 @@ function _trimForSync(badges) {
     return trimmed;
 }
 
-function _robustDiffAndSave(marksData, semesterId, semesterName, callback) {
-    _readStorage(localStored => {
-        _migrateSnapsFromSync(localStored, allStored => {
+function writeBadges(badges) {
+    const updatedAt = Date.now();
+    const syncBadges = _trimForSync(badges);
+    return new Promise((resolve) => {
+        storageLocalSet({
+            ff_badge_timestamps: badges,
+            ff_badge_timestamps_updated_at: updatedAt
+        }).catch(() => {}).then(() => {
             try {
-                if (allStored.ff_schema_version !== SCHEMA_VERSION) {
-                // Schema upgrade (v2→v3): wipe all old semester-blind snapshots
+                chrome.storage.sync.set({
+                    ff_badge_timestamps: syncBadges,
+                    ff_badge_timestamps_updated_at: updatedAt
+                }, () => {
+                    if (chrome.runtime.lastError) { /* Local already holds authoritative copy */ }
+                    resolve();
+                });
+            } catch (e) {
+                resolve();
+            }
+        });
+    });
+}
+
+function _robustDiffAndSave(marksData, semesterId, semesterName, studentId, callback) {
+    if (typeof studentId === 'function') {
+        callback = studentId;
+        studentId = null;
+    }
+    _readStorage(localStored => {
+        _migrateSnapsFromSync(localStored, async (allStored) => {
+            try {
+            const explicitStudent = normalizeStudentScope(studentId);
+            const existingActive = normalizeStudentScope(allStored.ff_active_student_id);
+            const studentScope = explicitStudent || existingActive || 'default';
+            const keysToRemove = [];
+            const localWrites = { ff_schema_version: SCHEMA_VERSION };
+            if (explicitStudent) {
+                localWrites.ff_active_student_id = explicitStudent;
+            }
+
+            if (allStored.ff_schema_version === 3) {
+                // v3 -> v4 migration: adopt un-scoped snapshots & badges under studentScope instead of wiping
+                const migratedSnaps = {};
+                Object.keys(allStored).forEach(k => {
+                    if (!k.startsWith(SNAP_PREFIX)) return;
+                    const rest = k.slice(SNAP_PREFIX.length);
+                    const sep = rest.indexOf('__');
+                    if (sep === -1) return;
+                    const semPart = rest.slice(0, sep);
+                    const coursePart = rest.slice(sep + 2);
+                    const newKey = `${SNAP_PREFIX}${studentScope}__${semPart}__${coursePart}`;
+                    migratedSnaps[newKey] = allStored[k];
+                    keysToRemove.push(k);
+                    delete allStored[k];
+                });
+                Object.assign(allStored, migratedSnaps);
+                Object.assign(localWrites, migratedSnaps);
+
+                const oldBadges = allStored.ff_badge_timestamps || {};
+                const migratedBadges = {};
+                Object.entries(oldBadges).forEach(([k, v]) => {
+                    const colonCount = (k.match(/::/g) || []).length;
+                    if (colonCount === 1) {
+                        migratedBadges[`${studentScope}::${k}`] = v;
+                    } else {
+                        migratedBadges[k] = v;
+                    }
+                });
+                allStored.ff_badge_timestamps = migratedBadges;
+            } else if (allStored.ff_schema_version !== SCHEMA_VERSION) {
+                // Legacy pre-v3 schema cleanup
                 const keysToWipe = Object.keys(allStored).filter(k => k.startsWith(SNAP_PREFIX));
-                keysToWipe.push('ff_badge_timestamps', 'ff_schema_version');
-                chrome.storage.local.remove(keysToWipe);
+                keysToWipe.push('ff_badge_timestamps', 'ff_badge_timestamps_updated_at', 'ff_schema_version');
+                await storageLocalRemove(keysToWipe).catch(() => {});
                 try {
-                    chrome.storage.sync.remove(['ff_badge_timestamps', 'ff_schema_version'], () => { if (chrome.runtime.lastError) {} });
+                    chrome.storage.sync.remove(['ff_badge_timestamps', 'ff_badge_timestamps_updated_at', 'ff_schema_version'], () => { if (chrome.runtime.lastError) {} });
                 } catch (e) {}
                 allStored = {};
             }
 
-            // Semester-scoped prefix: ff_snap_{semId}__{courseName}
-            const semPrefix = SNAP_PREFIX + semesterId + '__';
+            // Student & semester scoped prefix: ff_snap_{studentScope}__{semId}__{courseName}
+            const semPrefix = `${SNAP_PREFIX}${studentScope}__${semesterId}__`;
 
             const hasExistingSnaps = Object.keys(allStored).some(k => k.startsWith(semPrefix));
             const isFirstRun = !hasExistingSnaps;
 
-            if (isFirstRun) {
-                // Don't clear ALL badges — only clear badges for THIS semester on first run
-                // Other semesters' badges are preserved
-            }
-
-            const localWrites = { ff_schema_version: SCHEMA_VERSION };
-            // Only manage keys within THIS semester (don't touch other semesters)
+            // Only manage keys within THIS student & semester
             const activeKeys = new Set(marksData.map(c => semPrefix + c.courseName));
+            Object.keys(allStored).forEach(k => {
+                if (k.startsWith(semPrefix) && !activeKeys.has(k)) {
+                    keysToRemove.push(k);
+                }
+            });
 
-            const keysToRemove = Object.keys(allStored).filter(k => k.startsWith(semPrefix) && !activeKeys.has(k));
-            if (keysToRemove.length > 0) chrome.storage.local.remove(keysToRemove);
-
-            const prevSyncBadgesJson = allStored.ff_badge_timestamps
-                ? JSON.stringify(_trimForSync(allStored.ff_badge_timestamps))
+            const prevBadgesJson = allStored.ff_badge_timestamps
+                ? JSON.stringify(allStored.ff_badge_timestamps)
                 : '{}';
-            const badgeTimestamps = allStored.ff_badge_timestamps || {};
+            const badgeTimestamps = { ...(allStored.ff_badge_timestamps || {}) };
             const now = Date.now();
 
-            // Badge key prefix for this semester
-            const badgeSemPrefix = semesterId + '::';
+            // Badge key prefix for this student + semester
+            const studentBadgePrefix = `${studentScope}::`;
+            const badgeSemPrefix = `${studentBadgePrefix}${semesterId}::`;
 
             marksData.forEach(course => {
                 const storeKey  = semPrefix + course.courseName;
@@ -799,7 +977,6 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, callback) {
                         
                         if (!(snapKey in oldCourse)) {
                             // Only trigger a NEW badge/email if the item actually has grades.
-                            // Empty placeholders (-/20) shouldn't spam the user.
                             if (item.obtained !== null) {
                                 badgeTimestamps[uiKey] = { type: 'NEW', timestamp: now, semName: semesterName || semesterId };
                             }
@@ -822,7 +999,7 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, callback) {
                 localWrites[storeKey] = newCourse;
             });
 
-            // Build valid keys for THIS semester only
+            // Build valid keys for THIS student + semester only
             const validUiKeys = new Set();
             marksData.forEach(course => {
                 course.categories.forEach(cat => {
@@ -832,9 +1009,9 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, callback) {
                 });
             });
 
-            // Only prune badges belonging to THIS semester
+            // Only prune badges belonging to THIS student & semester
             for (const uiKey in badgeTimestamps) {
-                if (!uiKey.startsWith(badgeSemPrefix)) continue; // Leave other semesters' badges alone
+                if (!uiKey.startsWith(badgeSemPrefix)) continue;
                 if (!validUiKeys.has(uiKey)) {
                     delete badgeTimestamps[uiKey];
                 } else if (now - badgeTimestamps[uiKey].timestamp > BADGE_EXPIRY_MS) {
@@ -847,7 +1024,9 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, callback) {
             const allUpdates = [];
             
             for (const uiKey in badgeTimestamps) {
-                // If it belongs to THIS semester, build 'changed' set for legacy callback compatibility
+                // Isolate Updates drawer & changed badges strictly to the current student
+                if (!uiKey.startsWith(studentBadgePrefix)) continue;
+
                 if (uiKey.startsWith(badgeSemPrefix)) {
                     const displayKey = uiKey.substring(badgeSemPrefix.length);
                     changed.add(displayKey + '|' + badgeTimestamps[uiKey].type);
@@ -857,11 +1036,11 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, callback) {
                     }
                 }
                 
-                // Build allUpdates for all semesters
-                const firstColon = uiKey.indexOf('::');
-                if (firstColon === -1) continue; // Skip malformed
-                const semId = uiKey.substring(0, firstColon);
-                const rest = uiKey.substring(firstColon + 2);
+                const afterStudent = uiKey.substring(studentBadgePrefix.length);
+                const firstColon = afterStudent.indexOf('::');
+                if (firstColon === -1) continue;
+                const semId = afterStudent.substring(0, firstColon);
+                const rest = afterStudent.substring(firstColon + 2);
                 const parts = rest.split('||');
                 if (parts.length !== 3) continue;
                 
@@ -869,8 +1048,7 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, callback) {
                 const catName = parts[1];
                 const itemLabel = parts[2];
                 
-                const snapKey = `${SNAP_PREFIX}${semId}__${courseName}`;
-                // Fallback to localWrites for just-created snapshots, or allStored for older ones
+                const snapKey = `${SNAP_PREFIX}${studentScope}__${semId}__${courseName}`;
                 const courseObj = localWrites[snapKey] || allStored[snapKey] || {};
                 const itemSnapKey = `${catName}||${itemLabel}`;
                 const valStr = courseObj[itemSnapKey] || "";
@@ -900,37 +1078,24 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, callback) {
 
             if (newUpdates.length > 0 && !isFirstRun) {
                 chrome.storage.local.get(['userEmail'], (res) => {
-                    if (res.userEmail) {
+                    if (res && res.userEmail) {
                         queueEmailUpdates(newUpdates);
                     }
                 });
             }
 
-            chrome.storage.local.set(localWrites, () => {
-                if (chrome.runtime.lastError) console.warn('ReFlex: Could not save snapshots.', chrome.runtime.lastError.message);
+            // Await local snapshot persistence before releasing diffQueue
+            if (keysToRemove.length > 0) {
+                await storageLocalRemove(keysToRemove).catch(() => {});
+            }
+            await storageLocalSet(localWrites).catch(err => {
+                console.warn('ReFlex: Could not save snapshots.', err && err.message ? err.message : err);
             });
 
-            const syncBadges = _trimForSync(badgeTimestamps);
-            if (JSON.stringify(syncBadges) === prevSyncBadgesJson) {
-                callback(changed, allUpdates, newUpdates.length > 0);
-            } else {
-                try {
-                    chrome.storage.sync.set({ ff_badge_timestamps: syncBadges }, () => {
-                        try {
-                            if (chrome.runtime.lastError) {
-                                chrome.storage.local.set({ ff_badge_timestamps: badgeTimestamps });
-                            }
-                        } catch (err) {} finally {
-                            callback(changed, allUpdates, newUpdates.length > 0);
-                        }
-                    });
-                } catch (e) {
-                    try {
-                        chrome.storage.local.set({ ff_badge_timestamps: badgeTimestamps });
-                    } catch(err){}
-                    callback(changed, allUpdates, newUpdates.length > 0);
-                }
+            if (JSON.stringify(badgeTimestamps) !== prevBadgesJson) {
+                await writeBadges(badgeTimestamps);
             }
+            callback(changed, allUpdates, newUpdates.length > 0);
             } catch (syncError) {
                 console.error("ReFlex Background: Ghost freeze caught in _robustDiffAndSave", syncError);
                 callback(new Set(), [], false);

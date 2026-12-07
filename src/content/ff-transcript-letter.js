@@ -8,8 +8,19 @@
     const MIN_ELIGIBLE_RANK = 20263; // Fall 2026 (2026 * 10 + 3)
 
     const PENDING_GRADES = new Set(['', '-', '—', '–', 'I', 'IP', 'PENDING', 'TBA', 'N/A']);
-    const FINAL_GPA_GRADES = new Set(['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'F']);
+    const FINAL_GPA_GRADES = new Set(['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'F', 'FA']);
     const FINAL_NC_GRADES = new Set(['S', 'U', 'NC', 'P']);
+
+    function getStudentScope() {
+        try {
+            const sid = typeof window !== 'undefined' && typeof window.ffGetCurrentStudentId === 'function'
+                ? window.ffGetCurrentStudentId()
+                : null;
+            return sid ? String(sid).trim() : 'default';
+        } catch (e) {
+            return 'default';
+        }
+    }
 
     const _ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
     function escHtml(str) {
@@ -232,7 +243,7 @@
         }
         try {
             if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-                chrome.storage.local.get([STORAGE_KEY], (res) => {
+                chrome.storage.local.get([STORAGE_KEY, 'ff_active_student_id'], (res) => {
                     if (chrome.runtime && chrome.runtime.lastError) {
                         _memoryStore = readSessionBackup();
                         callback(_memoryStore);
@@ -240,9 +251,9 @@
                     }
                     const stored = res && res[STORAGE_KEY] && typeof res[STORAGE_KEY] === 'object'
                         ? res[STORAGE_KEY]
-                        : readSessionBackup();
+                        : {};
                     _memoryStore = Object.assign({}, stored);
-                    callback(_memoryStore);
+                    callback(_memoryStore, (res && res.ff_active_student_id) || null);
                 });
                 return;
             }
@@ -272,11 +283,17 @@
         return Math.abs(semInfo.year * 3 + order) % Math.max(1, len);
     }
 
-    function getUsedIndicesForTier(allRecords, tierId, excludeKey) {
+    function getUsedIndicesForTier(allRecords, tierId, excludeKey, studentScope) {
         const usedMsg = new Set();
         const usedSal = new Set();
+        const prefix = studentScope && studentScope !== 'default' ? `${studentScope}::` : '';
         Object.keys(allRecords || {}).forEach(k => {
             if (k === excludeKey) return;
+            if (prefix) {
+                if (!k.startsWith(prefix)) return;
+            } else if (k.includes('::')) {
+                return;
+            }
             const rec = allRecords[k];
             if (rec && rec.tierId === tierId) {
                 if (Number.isInteger(rec.messageIndex)) usedMsg.add(rec.messageIndex);
@@ -286,7 +303,7 @@
         return { usedMsg, usedSal };
     }
 
-    function getOrCreateRecord(semInfo, sgpaStr, allRecords) {
+    function getOrCreateRecord(semInfo, sgpaStr, allRecords, activeStudentHint = null) {
         const data = getData();
         if (!data) return { record: null, changed: false };
 
@@ -295,27 +312,36 @@
         if (!tier) return { record: null, changed: false };
 
         const paletteIndex = computePaletteIndex(semInfo);
-        const existing = allRecords[semInfo.key];
+        const studentScope = getStudentScope();
+        const recordKey = studentScope === 'default' ? semInfo.key : `${studentScope}::${semInfo.key}`;
+        let existing = allRecords[recordKey];
+        let adoptedLegacy = false;
+        if (!existing && studentScope !== 'default' && allRecords[semInfo.key] && (!activeStudentHint || activeStudentHint === studentScope)) {
+            existing = allRecords[semInfo.key];
+            allRecords[recordKey] = existing;
+            delete allRecords[semInfo.key];
+            adoptedLegacy = true;
+        }
         const msgCount = tier.messages.length;
         const salCount = tier.salutations.length;
         const psCount = data.SUMMER_POSTSCRIPTS.length;
 
         if (existing && typeof existing === 'object') {
-            let changed = false;
-            if (!existing.opened && existing.tierId !== tier.id) {
-                const { usedMsg, usedSal } = getUsedIndicesForTier(allRecords, tier.id, semInfo.key);
+            let changed = adoptedLegacy;
+            if (existing.tierId !== tier.id) {
+                const { usedMsg, usedSal } = getUsedIndicesForTier(allRecords, tier.id, recordKey, studentScope);
                 existing.tierId = tier.id;
                 existing.sgpa = sgpaStr;
                 existing.messageIndex = pickNonRepeatingIndex(msgCount, usedMsg);
                 existing.salutationIndex = pickNonRepeatingIndex(salCount, usedSal);
                 changed = true;
-            } else if (!existing.opened && existing.sgpa !== sgpaStr) {
+            } else if (existing.sgpa !== sgpaStr) {
                 existing.sgpa = sgpaStr;
                 changed = true;
             }
 
             if (!Number.isInteger(existing.messageIndex) || existing.messageIndex < 0 || existing.messageIndex >= msgCount) {
-                const { usedMsg } = getUsedIndicesForTier(allRecords, existing.tierId || tier.id, semInfo.key);
+                const { usedMsg } = getUsedIndicesForTier(allRecords, existing.tierId || tier.id, recordKey, studentScope);
                 existing.messageIndex = pickNonRepeatingIndex(msgCount, usedMsg);
                 changed = true;
             }
@@ -335,7 +361,7 @@
             return { record: existing, changed };
         }
 
-        const { usedMsg, usedSal } = getUsedIndicesForTier(allRecords, tier.id, semInfo.key);
+        const { usedMsg, usedSal } = getUsedIndicesForTier(allRecords, tier.id, recordKey, studentScope);
         const record = {
             tierId: tier.id,
             messageIndex: pickNonRepeatingIndex(msgCount, usedMsg),
@@ -346,7 +372,7 @@
             opened: false,
             createdAt: Date.now()
         };
-        allRecords[semInfo.key] = record;
+        allRecords[recordKey] = record;
         saveAllRecords(allRecords);
         return { record, changed: true };
     }
@@ -739,6 +765,7 @@
 
     function attachTranscriptLetter(mainCard, sem) {
         const token = ++_renderToken;
+        clearModalArtifacts();
         clearFlyArtifacts();
         clearCardLetterDecorations(mainCard);
 
@@ -751,9 +778,9 @@
 
         loadLetterData().then((data) => {
             if (!data || token !== _renderToken || !mainCard.isConnected) return;
-            loadAllRecords((allRecords) => {
+            loadAllRecords((allRecords, activeStudentHint) => {
                 if (token !== _renderToken || !mainCard.isConnected) return;
-                const { record } = getOrCreateRecord(semInfo, String(sem.sgpa), allRecords);
+                const { record } = getOrCreateRecord(semInfo, String(sem.sgpa), allRecords, activeStudentHint);
                 if (!record) return;
 
                 if (record.opened) {
@@ -769,6 +796,7 @@
         _renderToken++;
         clearModalArtifacts();
         clearFlyArtifacts();
+        _lastTriggerEl = null;
     }
 
     // Console QA helper for previewing any SGPA tier or semester without mutating real records

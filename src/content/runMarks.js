@@ -1,20 +1,28 @@
 (function() {
     'use strict';
+    function isMarksPage() {
+        if (typeof window.ffIsMarksRoute === 'function') {
+            return window.ffIsMarksRoute(location.href);
+        }
+        const url = location.href.toLowerCase();
+        return url.includes('marks') && !url.includes('plo');
+    }
+
     function runMarks(isSilent = false) {
         try {
             if (!isSilent && window._ffBackgroundMarksCache && !location.search.includes('ff_sync=1')) {
                 const marksData = window._ffBackgroundMarksCache;
+                window._ffBackgroundMarksCache = null;
                 const semId = window._ffCurrentSemesterId || 'unknown';
                 if (window.ffDiffAndSave) {
                     window.ffDiffAndSave(marksData, semId, (changedKeys, allUpdates) => {
-                        if (isSilent && window.updateGrandTotalCardsInDOM) window.updateGrandTotalCardsInDOM(marksData);
-                        else if (window.renderMarksDashboard) window.renderMarksDashboard(marksData, changedKeys, { semesterInfo: window._ffSemesterInfo, allUpdates });
+                        if (window.renderMarksDashboard) window.renderMarksDashboard(marksData, changedKeys, { semesterInfo: window._ffSemesterInfo, allUpdates });
                     });
                 } else {
-                    if (isSilent && window.updateGrandTotalCardsInDOM) window.updateGrandTotalCardsInDOM(marksData);
-                    else if (window.renderMarksDashboard) window.renderMarksDashboard(marksData, new Set(), { semesterInfo: window._ffSemesterInfo });
+                    if (window.renderMarksDashboard) window.renderMarksDashboard(marksData, new Set(), { semesterInfo: window._ffSemesterInfo });
                 }
                 startGtPoller();
+                if (window.ffStartVisibilityAwarePolling) window.ffStartVisibilityAwarePolling();
                 return;
             }
     // ── Extract semester info from native dropdown ──
@@ -119,7 +127,7 @@
                 break;
             }
         }
-        if (headerRowIdx === -1) return;
+        if (headerRowIdx === -1 || isGrandTotalTable) return;
 
         // ── Course name: walk UP the DOM looking for a heading with a course code ──
         let courseName = '';
@@ -327,10 +335,11 @@
                 console.warn('ReFlex updated in the background. Auto-refreshing to restore context.');
                 return location.reload();
             }
-            const errDiv = document.createElement('div');
-            errDiv.style = "position: fixed; top: 0; left: 0; width: 100%; background: #ef4444; color: white; z-index: 999999; padding: 20px; font-family: monospace; white-space: pre-wrap;";
-            errDiv.textContent = "ReFlex Marks Error:\n" + e.stack;
-            document.body.appendChild(errDiv);
+            console.error('ReFlex Marks Error:', e);
+            document.documentElement.classList.remove('ff-veil-native');
+            if (window.ffShowToast) {
+                window.ffShowToast('Could not render Marks dashboard. Showing original portal.', 'error');
+            }
         }
     }
     
@@ -414,7 +423,7 @@
     }
 
     function inspectGrandTotalRows() {
-        if (!location.href.toLowerCase().includes('marks')) return false;
+        if (!isMarksPage()) return false;
 
         const gtRows = document.querySelectorAll('tr.GrandtotalColumn');
         let foundNewData = false;
@@ -468,7 +477,7 @@
     function startGtPoller() {
         try { if (localStorage.getItem('ff_ui_enabled') === 'false') return; } catch (e) {}
         if (window.ffGtActive) return; // already active for this Marks view
-        if (!location.href.toLowerCase().includes('marks')) return;
+        if (!isMarksPage()) return;
 
         window.ffGtActive = true;
         window.ffAngularReady = false;
@@ -480,7 +489,7 @@
         const observeRoot = document.querySelector('.m-content, #m-content, .m-body') || document.body;
         if (observeRoot && !window.ffGtObserver) {
             window.ffGtObserver = new MutationObserver((mutations) => {
-                if (!location.href.toLowerCase().includes('marks')) return;
+                if (!isMarksPage()) return;
                 let hasNativeMutation = false;
                 for (const m of mutations) {
                     if (isIgnoredGtNode(m.target)) continue;
@@ -511,7 +520,7 @@
 
         // Bounded 800ms fallback interval for the initial 2.5s Angular settle & slow initial responses
         window.ffGtPoller = setInterval(() => {
-            if (!location.href.toLowerCase().includes('marks')) return;
+            if (!isMarksPage()) return;
             if (document.visibilityState !== 'visible') return;
 
             if (!window.ffAngularReady) {

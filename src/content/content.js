@@ -19,7 +19,55 @@
     let _gpaSidebarOpen = false; // Hoisted ref before initReFlex runs ffTearDownMarks
     let _gpaCloseTimer = null; // Pending GPA drawer DOM removal timer
     let _initialBarTimer = null; // Pending initial Marks bar animation timer
+    let _syncFailsafeTimer = null; // Recovery timer if manual sync response stalls
     let _lastMarksSemId = null; // Tracks semester ID across same-semester re-renders
+
+    function resetSyncButtonState() {
+        clearTimeout(_syncFailsafeTimer);
+        _syncFailsafeTimer = null;
+        const syncBtnSvg = document.querySelector('#ff-sync-marks-btn svg');
+        const syncBtn = document.querySelector('#ff-sync-marks-btn');
+        if (syncBtnSvg) syncBtnSvg.style.transform = `rotate(${(parseInt(syncBtnSvg.dataset.rot || 0, 10) + 0)}deg)`;
+        if (syncBtn) {
+            syncBtn.style.pointerEvents = 'auto';
+            syncBtn.style.opacity = '1';
+        }
+    }
+
+    function extractStudentIdFromDoc(doc) {
+        try {
+            if (!doc || typeof doc.querySelectorAll !== 'function') return null;
+            const containers = doc.querySelectorAll('.m-topbar__user-profile, #m_header_topbar, .m-card-user');
+            for (const el of containers) {
+                const rollMatch = (el.textContent || '').match(/\b(\d{2}[A-Z]-\d{4})\b/i);
+                if (rollMatch) return rollMatch[1].toUpperCase();
+            }
+            const emailEl = doc.querySelector('.m-card-user__email');
+            if (emailEl) {
+                const email = emailEl.textContent.trim().toLowerCase();
+                if (email && email.includes('@')) return email;
+            }
+            const nameEl = doc.querySelector('.m-topbar__username, .m-topbar .username');
+            if (nameEl) {
+                const cleaned = nameEl.textContent
+                    .replace(/^(hello|hi|welcome)[,:\s]+/i, '')
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                    .toLowerCase();
+                if (cleaned && cleaned !== 'student' && cleaned !== 'user') {
+                    const slug = cleaned.replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+                    if (slug) return slug;
+                }
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    function getCurrentStudentId() {
+        if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return null;
+        return extractStudentIdFromDoc(document);
+    }
+    window.ffGetCurrentStudentId = getCurrentStudentId;
 
 function initState() {
     if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
@@ -58,6 +106,7 @@ function initState() {
             }
             if (ffUIEnabled !== prevUiEnabled && window.ffSetUiEnabled) {
                 window.ffSetUiEnabled(ffUIEnabled);
+                if (ffUIEnabled) startVisibilityAwarePolling();
             } else if (ffUIEnabled) {
                 document.documentElement.classList.add('ff-enabled');
             } else {
@@ -114,8 +163,11 @@ function cacheSidebarMarksUrl() {
 }
 
 function isMarksPageRoute() {
+    if (typeof window.ffIsMarksRoute === 'function') {
+        return window.ffIsMarksRoute(location.href);
+    }
     const route = normalizeFlexRoute(location.href);
-    return route === 'student/marks' || route === 'student/studentmarks' || route === 'marks';
+    return route === 'student/marks' || route === 'student/studentmarks' || (route.includes('marks') && !route.includes('plo'));
 }
 
 function isLoginOrLoggedOutPage() {
@@ -221,60 +273,57 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         }, 50);
     } else if (request.action === 'NEW_MARKS_DATA' || request.action === 'SYNC_COMPLETED') {
         if (request.action === 'SYNC_COMPLETED') {
-            const syncBtnSvg = document.querySelector('#ff-sync-marks-btn svg');
-            const syncBtn = document.querySelector('#ff-sync-marks-btn');
-            if (syncBtnSvg) syncBtnSvg.style.transform = `rotate(${(parseInt(syncBtnSvg.dataset.rot||0) + 0)}deg)`; // Ensure it's static
-            if (syncBtn) {
-                syncBtn.style.pointerEvents = 'auto';
-                syncBtn.style.opacity = '1';
+            resetSyncButtonState();
+            if (request.error) {
+                ffShowToast('Could not sync marks right now. Please try again.', 'error');
+                return;
             }
-            if (request.error) return;
         }
-        const url = location.href.toLowerCase();
-        if (url.includes('marks')) {
-            if (request.semId && request.semId === window._ffCurrentSemesterId && request.marksData) {
-                // Background worker sent fresh data for the active semester
-                // The raw background fetch lacks the lazy-loaded Grand Totals, so we graft them from the live DOM!
-                document.querySelectorAll('tr.GrandtotalColumn').forEach(gtRow => {
-                    if (!gtRow.textContent.trim().match(/\d/)) return;
-                    const gtContainer = gtRow.closest('[id$="-Grand_Total_Marks"]') || gtRow.closest('table')?.closest('[id$="-Grand_Total_Marks"]');
-                    if (gtContainer) {
-                        const code = gtContainer.id.split('-')[0].trim();
-                        const targetCourse = request.marksData.find(c => c.courseName.includes(code));
-                        if (targetCourse) {
-                            const tds = Array.from(gtRow.querySelectorAll('td'));
-                            const extractVal = (className, idx) => {
-                                const el = gtRow.querySelector('.' + className);
-                                const text = (el || tds[idx])?.textContent.trim() || '';
-                                const match = text.match(/[-+]?[0-9]*\.?[0-9]+/);
-                                return match ? parseFloat(match[0]) : null;
-                            };
-                            targetCourse.grandTotal = {
-                                totalMarks: extractVal('GrandtotalColMarks', 0),
-                                obtainedMarks: extractVal('GrandtotalObtMarks', 1),
-                                classAverage: extractVal('GrandtotalClassAvg', 2),
-                                min: extractVal('GrandtotalClassMin', 3),
-                                max: extractVal('GrandtotalClassMax', 4),
-                                stdDev: extractVal('GrandtotalClassStdDev', 5) || extractVal('GrandtotalClassStd', 5)
-                            };
-                        }
+        if (!ffUIEnabled || !isMarksPageRoute()) return;
+        if (request.semId && request.semId === window._ffCurrentSemesterId && request.marksData) {
+            // Background worker sent fresh data for the active semester
+            // The raw background fetch lacks the lazy-loaded Grand Totals, so we graft them from the live DOM!
+            document.querySelectorAll('tr.GrandtotalColumn').forEach(gtRow => {
+                if (!gtRow.textContent.trim().match(/\d/)) return;
+                const gtContainer = gtRow.closest('[id$="-Grand_Total_Marks"]') || gtRow.closest('table')?.closest('[id$="-Grand_Total_Marks"]');
+                if (gtContainer) {
+                    const code = gtContainer.id.split('-')[0].trim();
+                    const targetCourse = request.marksData.find(c => c.courseName.includes(code));
+                    if (targetCourse) {
+                        const tds = Array.from(gtRow.querySelectorAll('td'));
+                        const extractVal = (className, idx) => {
+                            const el = gtRow.querySelector('.' + className);
+                            const text = (el || tds[idx])?.textContent.trim() || '';
+                            const match = text.match(/[-+]?[0-9]*\.?[0-9]+/);
+                            return match ? parseFloat(match[0]) : null;
+                        };
+                        targetCourse.grandTotal = {
+                            totalMarks: extractVal('GrandtotalColMarks', 0),
+                            obtainedMarks: extractVal('GrandtotalObtMarks', 1),
+                            classAverage: extractVal('GrandtotalClassAvg', 2),
+                            min: extractVal('GrandtotalClassMin', 3),
+                            max: extractVal('GrandtotalClassMax', 4),
+                            stdDev: extractVal('GrandtotalClassStdDev', 5) || extractVal('GrandtotalClassStd', 5)
+                        };
                     }
-                });
-                
-                // We hot-swap it without reloading the page!
-                window._ffBackgroundMarksCache = request.marksData;
-            }
-            if (window.ffRunMarks) window.ffRunMarks(false);
+                }
+            });
+            
+            // We hot-swap it without reloading the page!
+            window._ffBackgroundMarksCache = request.marksData;
         }
+        if (window.ffRunMarks) window.ffRunMarks(false);
     }
 });
 
 window.ffSyncPoller = null;
 function startVisibilityAwarePolling() {
     if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
+    if (!ffUIEnabled) return;
     if (window.ffSyncPoller) clearInterval(window.ffSyncPoller);
     window.ffSyncPoller = setInterval(() => {
-        if (document.visibilityState === 'visible' && location.href.toLowerCase().includes('marks')) {
+        if (!ffUIEnabled || document.visibilityState !== 'visible') return;
+        if (isMarksPageRoute()) {
             try {
                 chrome.runtime.sendMessage({ action: 'triggerBackgroundCheck' }).catch(()=>{});
             } catch(e){}
@@ -308,6 +357,7 @@ function ffShowToast(message, type = 'info') {
         setTimeout(() => toast.remove(), 220);
     }, 3600);
 }
+window.ffShowToast = ffShowToast;
 
 let _themeTransitionRaf = null;
 let _themeTransitionTimeout = null;
@@ -589,20 +639,20 @@ function ffInjectRecaptchaThemer() {
 window.ffInjectRecaptchaThemer = ffInjectRecaptchaThemer;
 
 // ══════════════════════════════════════════════════════════════════════════
-// 2.6. POST-LOGIN UPDATE ANNOUNCEMENT NOTE (v2.6)
+// 2.6. POST-LOGIN UPDATE ANNOUNCEMENT NOTE (v3.0)
 // ══════════════════════════════════════════════════════════════════════════
 
 const FF_UPDATE_CONFIG = {
-    versionKey: 'v260',
-    storageKey: 'ff_update_v260_note_dismissed',
-    pillText: "🎉 What's New in v2.6",
+    versionKey: 'v300',
+    storageKey: 'ff_update_v300_note_dismissed',
+    pillText: "🎉 What's New in v3.0",
     pillCta: "See updates &rarr;",
-    badgeText: "🎉 WHAT'S NEW IN v2.6",
-    subtitle: "ReFlex has been updated to v2.6!",
+    badgeText: "🎉 WHAT'S NEW IN v3.0",
+    subtitle: "ReFlex has been updated to v3.0!",
     highlights: [
-        { title: "Faster, lighter Flex:", desc: "lower memory usage, eliminated lag loops, and smoother Cloudflare handling." },
-        { title: "Safer sync & Transcript upgrades:", desc: "protected marks sync, semester credit totals on Transcript, and cleaner PDF exports." },
-        { title: "Smarter Attendance & Tutorial:", desc: "absent filter stays intact on sidebar toggles, plus reliable tutorial replay." }
+        { title: "Live CGPA Planner & Transcript Upgrades:", desc: "Live CGPA projection with 8-tier colors, compact toggle, and accurate repeat-course CGPA with Repeat badges." },
+        { title: "Animated Marks & Smarter Attendance:", desc: "Elastic swerve progress bar with pulsing stream, exact weight reconciliation, subject tab warning dots, 100% click-to-roll messages, and a retractable sidebar." },
+        { title: "Faster, Lighter & Safer:", desc: "Tiny zero-dependency PDF exporter, compressed fonts & icons, unified dropdowns, keyboard tab navigation, and per-student data isolation." }
     ],
     feedbackUrl: "https://tally.so/r/5BJ0lv"
 };
@@ -883,7 +933,7 @@ function getGradeTierKey(grade) {
 const NON_GPA_GRADES = new Set(['-', 'I', 'W', 'NC', 'S', 'U']);
 
 // Dynamic non-credit course registry (populated from transcript portal metadata & persisted in storage)
-const _ncCache = {};
+let _ncCache = {};
 
 function isNonCreditCourse(c) {
     if (!c) return false;
@@ -978,13 +1028,37 @@ function hideNative() {
     }
 }
 
-// Credit-hour & CGPA baseline caches for attendance & GPA planner
-const _crCache = {};
+// Credit-hour & CGPA baseline caches for attendance & GPA planner (scoped per student)
+let _crCache = {};
 let _cgpaBaseline = null;
+let _activeStudentScope = null;
 let _crCacheLoaded = false;
 let _crCacheLoadPromise = null;
 let _ghostTranscriptPromise = null;
 const _ghostFetchedUrls = new Set();
+
+function resetStudentMemoryCachesIfChanged() {
+    const curSid = typeof getCurrentStudentId === 'function' ? getCurrentStudentId() : null;
+    if (curSid && _activeStudentScope && curSid !== _activeStudentScope) {
+        _crCache = {};
+        _ncCache = {};
+        _cgpaBaseline = null;
+        _crCacheLoaded = false;
+        _crCacheLoadPromise = null;
+        _ghostFetchedUrls.clear();
+        _activeStudentScope = curSid;
+        return true;
+    }
+    if (curSid && !_activeStudentScope) {
+        _activeStudentScope = curSid;
+    }
+    return false;
+}
+
+function resolveStudentCacheKey() {
+    const curSid = typeof getCurrentStudentId === 'function' ? getCurrentStudentId() : null;
+    return curSid || _activeStudentScope || 'default';
+}
 
 function normalizeCourseCode(raw) {
     const cleaned = String(raw || '').replace(/[\s-]+/g, '').trim().toUpperCase();
@@ -1005,7 +1079,20 @@ function dispatchCreditCacheUpdated() {
 
 function persistCreditAndNcCaches() {
     try {
-        chrome.storage.local.set({ ff_credit_cache: _crCache, ff_nc_cache: _ncCache });
+        const sid = resolveStudentCacheKey();
+        chrome.storage.local.get(['ff_student_caches'], (res) => {
+            const allCaches = (res && res.ff_student_caches && typeof res.ff_student_caches === 'object')
+                ? res.ff_student_caches
+                : {};
+            allCaches[sid] = {
+                ...(allCaches[sid] || {}),
+                creditCache: _crCache,
+                ncCache: _ncCache
+            };
+            const payload = { ff_student_caches: allCaches };
+            if (sid !== 'default') payload.ff_active_student_id = sid;
+            chrome.storage.local.set(payload);
+        });
     } catch (e) {}
 }
 
@@ -1051,11 +1138,104 @@ function buildCgpaBaselineFromCourseList(courseEntries) {
     };
 }
 
+function computeTranscriptSemesterMetrics(semesters) {
+    const latestGpaCourses = new Map();
+    const earnedCourses = new Set();
+    const attemptCounts = new Map();
+    let runningCalcAttempted = 0;
+
+    (semesters || []).forEach(sem => {
+        if (!sem || !Array.isArray(sem.courses)) return;
+        let semPoints = 0;
+        let semGpaCrHrs = 0;
+        let semAttemptedCr = 0;
+        let semEarnedCr = 0;
+
+        sem.courses.forEach(c => {
+            if (!c) return;
+            const cr = parseFloat(c.crhrs) || 0;
+            const parsedPts = parseFloat(c.points);
+            const grade = (c.grade || '').trim().toUpperCase();
+            const remarks = (c.remarks || '').trim().toUpperCase();
+            const type = (c.type || '').trim().toUpperCase();
+            const isNC = isNonCreditCourse(c);
+            const isWithdrawn = grade === 'W';
+            const code = normalizeCourseCode(c.code || c.name || c.courseName);
+            const pts = !isNaN(parsedPts) ? parsedPts : (gradeToPoints(grade) ?? 0);
+
+            const prevAttempts = code ? (attemptCounts.get(code) || 0) : 0;
+            const remarkNumMatch = remarks.match(/\bR(?:EPEAT)?[-\s]?(\d+)\b/);
+            const remarkRepeat = remarkNumMatch ? parseInt(remarkNumMatch[1], 10) : (/\bREPEAT\b/.test(remarks) ? 1 : 0);
+            const repeatCount = !isWithdrawn ? Math.max(prevAttempts, remarkRepeat) : remarkRepeat;
+            c._isRepeat = repeatCount > 0;
+            c._repeatCount = repeatCount;
+            if (code && !isWithdrawn) {
+                attemptCounts.set(code, prevAttempts + 1);
+            }
+
+            if (cr > 0 && !isNC && !isWithdrawn) {
+                semAttemptedCr += cr;
+            }
+
+            const isPassed = cr > 0 && !isNC && !isWithdrawn && grade !== 'F' && grade !== 'FA' && grade !== 'I' && grade !== 'U' && grade !== 'NC' && grade !== '-' && grade !== '—' && grade !== '';
+            if (isPassed) {
+                semEarnedCr += cr;
+                if (code) earnedCourses.add(`${code}:${cr}`);
+            }
+
+            // Deduplicate repeated courses in cumulative CGPA by keeping the latest attempt
+            if (cr > 0 && isGpaGrade(grade, remarks, type, c)) {
+                semPoints += pts * cr;
+                semGpaCrHrs += cr;
+                const key = code || `${c.code || ''}_${c.name || ''}`;
+                latestGpaCourses.set(key, { cr, pts });
+            }
+        });
+
+        let runningPoints = 0;
+        let runningGpaCrHrs = 0;
+        latestGpaCourses.forEach(entry => {
+            runningPoints += entry.pts * entry.cr;
+            runningGpaCrHrs += entry.cr;
+        });
+
+        let runningCalcEarned = 0;
+        earnedCourses.forEach(token => {
+            const parts = token.split(':');
+            runningCalcEarned += parseFloat(parts[parts.length - 1]) || 0;
+        });
+
+        runningCalcAttempted += semAttemptedCr;
+
+        sem.sgpa = semGpaCrHrs > 0 ? (semPoints / semGpaCrHrs).toFixed(2) : '—';
+        sem.cgpa = runningGpaCrHrs > 0 ? (runningPoints / runningGpaCrHrs).toFixed(2) : '—';
+        sem.gpaCrHrs = semGpaCrHrs;
+        sem.semCrHrs = semAttemptedCr;
+        sem.semEarnedCrHrs = semEarnedCr;
+        sem.cumCrHrs = (sem.portalCrAtt !== null && sem.portalCrAtt !== undefined) ? sem.portalCrAtt : runningCalcAttempted;
+        sem.cumEarnedCrHrs = (sem.portalCrErnd !== null && sem.portalCrErnd !== undefined) ? sem.portalCrErnd : runningCalcEarned;
+    });
+
+    return semesters;
+}
+
 function persistCgpaBaseline(baseline) {
     if (!baseline || typeof baseline.courses !== 'object') return;
     _cgpaBaseline = baseline;
     try {
-        chrome.storage.local.set({ ff_cgpa_baseline: baseline });
+        const sid = resolveStudentCacheKey();
+        chrome.storage.local.get(['ff_student_caches'], (res) => {
+            const allCaches = (res && res.ff_student_caches && typeof res.ff_student_caches === 'object')
+                ? res.ff_student_caches
+                : {};
+            allCaches[sid] = {
+                ...(allCaches[sid] || {}),
+                cgpaBaseline: baseline
+            };
+            const payload = { ff_student_caches: allCaches };
+            if (sid !== 'default') payload.ff_active_student_id = sid;
+            chrome.storage.local.set(payload);
+        });
     } catch (e) {}
 }
 
@@ -1188,24 +1368,49 @@ async function fetchAndExtractCreditHours(url, opts = {}) {
 }
 
 function loadCreditAndNcCaches() {
+    resetStudentMemoryCachesIfChanged();
     if (_crCacheLoadPromise) return _crCacheLoadPromise;
     _crCacheLoadPromise = new Promise((resolve) => {
         try {
-            chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_cgpa_baseline', 'ff_marks_url'], (res) => {
-                if (res && res.ff_credit_cache) {
-                    Object.entries(res.ff_credit_cache).forEach(([k, v]) => {
+            chrome.storage.local.get([
+                'ff_student_caches', 'ff_active_student_id',
+                'ff_credit_cache', 'ff_nc_cache', 'ff_cgpa_baseline', 'ff_marks_url'
+            ], (res) => {
+                const liveSid = getCurrentStudentId();
+                const sid = liveSid || (res && res.ff_active_student_id) || 'default';
+                if (sid !== 'default') _activeStudentScope = sid;
+
+                const allCaches = (res && res.ff_student_caches && typeof res.ff_student_caches === 'object')
+                    ? res.ff_student_caches
+                    : {};
+                let scoped = allCaches[sid];
+                const canAdoptLegacy = !res?.ff_active_student_id || res.ff_active_student_id === sid;
+                if (!scoped && canAdoptLegacy && (res?.ff_credit_cache || res?.ff_nc_cache || res?.ff_cgpa_baseline)) {
+                    scoped = {
+                        creditCache: res.ff_credit_cache || {},
+                        ncCache: res.ff_nc_cache || {},
+                        cgpaBaseline: res.ff_cgpa_baseline || null
+                    };
+                    allCaches[sid] = scoped;
+                    const migratePayload = { ff_student_caches: allCaches };
+                    if (sid !== 'default') migratePayload.ff_active_student_id = sid;
+                    chrome.storage.local.set(migratePayload);
+                }
+
+                if (scoped && scoped.creditCache) {
+                    Object.entries(scoped.creditCache).forEach(([k, v]) => {
                         const norm = normalizeCourseCode(k) || k.toUpperCase();
                         if (_crCache[norm] === undefined) _crCache[norm] = v;
                     });
                 }
-                if (res && res.ff_nc_cache) {
-                    Object.entries(res.ff_nc_cache).forEach(([k, v]) => {
+                if (scoped && scoped.ncCache) {
+                    Object.entries(scoped.ncCache).forEach(([k, v]) => {
                         const norm = normalizeCourseCode(k) || k.toUpperCase();
                         if (_ncCache[norm] === undefined) _ncCache[norm] = v;
                     });
                 }
-                if (res && res.ff_cgpa_baseline && typeof res.ff_cgpa_baseline.courses === 'object') {
-                    if (!_cgpaBaseline) _cgpaBaseline = res.ff_cgpa_baseline;
+                if (scoped && scoped.cgpaBaseline && typeof scoped.cgpaBaseline.courses === 'object') {
+                    if (!_cgpaBaseline) _cgpaBaseline = scoped.cgpaBaseline;
                 }
                 if (res && typeof res.ff_marks_url === 'string' && res.ff_marks_url.startsWith('https://flexstudent.nu.edu.pk/')) {
                     _cachedMarksUrl = res.ff_marks_url;
@@ -1328,6 +1533,8 @@ window.ffTearDownMarks = function() {
     document.getElementById('ff-gpa-backdrop')?.remove();
     _gpaSidebarOpen = false;
     _lastMarksSemId = null;
+    window._ffBackgroundMarksCache = null;
+    resetSyncButtonState();
     if (window.ffTearDownTutorial) {
         window.ffTearDownTutorial();
     }
@@ -1795,7 +2002,8 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             markAllBtn.disabled = true;
             try {
                 const semesterId = window._ffCurrentSemesterId || 'unknown';
-                const response = await chrome.runtime.sendMessage({ action: 'markAsRead', uiKeys, queueStrings, semesterId });
+                const studentId = getCurrentStudentId();
+                const response = await chrome.runtime.sendMessage({ action: 'markAsRead', uiKeys, queueStrings, semesterId, studentId });
                 if (!response || response.status !== 'processed') throw new Error('Mark as read failed');
             } catch (err) {
                 markAllBtn.disabled = false;
@@ -1828,7 +2036,8 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             btn.disabled = true;
             try {
                 const semesterId = window._ffCurrentSemesterId || 'unknown';
-                const response = await chrome.runtime.sendMessage({ action: 'markAsRead', uiKeys: [uiKey], queueStrings: [qStr], semesterId });
+                const studentId = getCurrentStudentId();
+                const response = await chrome.runtime.sendMessage({ action: 'markAsRead', uiKeys: [uiKey], queueStrings: [qStr], semesterId, studentId });
                 if (!response || response.status !== 'processed') throw new Error('Mark as read failed');
             } catch (err) {
                 btn.disabled = false;
@@ -2100,11 +2309,24 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         syncBtn.style.pointerEvents = 'none';
         syncBtn.style.opacity = '0.5';
         const svg = syncBtn.querySelector('svg');
-        svg.style.transform = `rotate(${(parseInt(svg.dataset.rot||0) + 360)}deg)`;
-        svg.dataset.rot = (parseInt(svg.dataset.rot||0) + 360);
+        svg.style.transform = `rotate(${(parseInt(svg.dataset.rot || 0, 10) + 360)}deg)`;
+        svg.dataset.rot = (parseInt(svg.dataset.rot || 0, 10) + 360);
+        clearTimeout(_syncFailsafeTimer);
+        _syncFailsafeTimer = setTimeout(() => {
+            resetSyncButtonState();
+            ffShowToast('Sync timed out. Please try again.', 'error');
+        }, 16000);
         try {
-            chrome.runtime.sendMessage({ action: 'syncSpecificSemester', semId: window._ffCurrentSemesterId || 'unknown' }).catch(()=>{});
-        } catch(e) {}
+            chrome.runtime.sendMessage({
+                action: 'syncSpecificSemester',
+                semId: window._ffCurrentSemesterId || 'unknown',
+                studentId: getCurrentStudentId()
+            }).then((res) => {
+                if (res && res.status === 'locked') {
+                    resetSyncButtonState();
+                }
+            }).catch(() => {});
+        } catch (e) {}
     });
 
     const gpaBtn = document.createElement('button');
@@ -3336,62 +3558,15 @@ function renderTranscriptDashboard(semesters) {
         if (dlAllBtn) dlAllBtn.onclick = () => triggerTranscriptPrint(semesters, dlAllBtn);
     }, 0);
 
-        // Pre-calculate running points, SGPA/CGPA, and credit hours for all semesters
-    let runningPoints = 0, runningGpaCrHrs = 0;
-    let runningCalcAttempted = 0, runningCalcEarned = 0;
+    // Pre-calculate running SGPA, deduplicated repeat-course CGPA, and credit hours for all semesters
+    computeTranscriptSemesterMetrics(semesters);
     const allTranscriptCourses = [];
-
     semesters.forEach(sem => {
-        let semPoints = 0, semGpaCrHrs = 0;
-        let semAttemptedCr = 0, semEarnedCr = 0;
-
         sem.courses.forEach(c => {
             allTranscriptCourses.push(c);
-            const cr = parseFloat(c.crhrs) || 0;
-            const pts = parseFloat(c.points) || 0;
-            const grade = (c.grade || '').trim().toUpperCase();
-            const remarks = (c.remarks || '').trim().toUpperCase();
-            const type = (c.type || '').trim().toUpperCase();
-            const isNC = isNonCreditCourse(c);
-            const isWithdrawn = grade === 'W';
-
             // Cache credit hours and register non-credit courses
             applyCourseCreditEntry(c);
-
-            // Academic Attempted Credit Hours (all enrolled credit-bearing courses, excluding non-credit & withdrawn)
-            if (cr > 0 && !isNC && !isWithdrawn) {
-                semAttemptedCr += cr;
-            }
-
-            // Academic Earned Credit Hours (credit-bearing courses passed: not F, I, W, U, NC, -, —)
-            const isPassed = cr > 0 && !isNC && !isWithdrawn && grade !== 'F' && grade !== 'I' && grade !== 'U' && grade !== 'NC' && grade !== '-' && grade !== '—' && grade !== '';
-            if (isPassed) {
-                semEarnedCr += cr;
-            }
-
-            // Ignore incomplete, withdrawn, or non-credit courses for GPA calculation
-            if (cr > 0 && isGpaGrade(grade, remarks, type, c)) {
-                semPoints += pts * cr;
-                semGpaCrHrs += cr;
-                runningPoints += pts * cr;
-                runningGpaCrHrs += cr;
-            }
         });
-
-        runningCalcAttempted += semAttemptedCr;
-        runningCalcEarned += semEarnedCr;
-
-        sem.sgpa = semGpaCrHrs > 0 ? (semPoints / semGpaCrHrs).toFixed(2) : '—';
-        sem.cgpa = runningGpaCrHrs > 0 ? (runningPoints / runningGpaCrHrs).toFixed(2) : '—';
-        sem.gpaCrHrs = semGpaCrHrs;
-
-        // Current semester credit hours
-        sem.semCrHrs = semAttemptedCr;
-        sem.semEarnedCrHrs = semEarnedCr;
-
-        // Total credit hours (cumulative up to this semester, prioritizing portal's authoritative figure if available)
-        sem.cumCrHrs = (sem.portalCrAtt !== null && sem.portalCrAtt !== undefined) ? sem.portalCrAtt : runningCalcAttempted;
-        sem.cumEarnedCrHrs = (sem.portalCrErnd !== null && sem.portalCrErnd !== undefined) ? sem.portalCrErnd : runningCalcEarned;
     });
 
     // Persist credit-hour & CGPA baseline caches to storage for Attendance & GPA Planner
@@ -3487,11 +3662,15 @@ function renderTranscriptDashboard(semesters) {
                 gpaText = pts.toFixed(2) + ' <span class="ff-subject-gpa-unit">GPA</span>';
             }
 
+            const repeatBadgeHtml = c._isRepeat
+                ? '<span class="ff-repeat-pill" title="Repeated course — latest grade replaces earlier attempt in CGPA">Repeat</span>'
+                : '';
+
             const item = document.createElement('div');
             item.className = 'ff-transcript-row';
             item.innerHTML =
                 '<div class="ff-tr-left">' +
-                    '<div class="ff-tr-name">' + esc(c.name) + '</div>' +
+                    '<div class="ff-tr-name">' + esc(c.name) + repeatBadgeHtml + '</div>' +
                     '<div class="ff-tr-meta">' +
                         '<span class="ff-tr-code">' + esc(c.code) + ' • ' + cr + ' Cr</span>' +
                         (weightPct ? '<span class="ff-tr-sep">|</span><span class="ff-tr-weight">Weight: ' + weightPct + '</span>' : '') +
@@ -3837,13 +4016,12 @@ window.ffRunTutorial = function() {
             if (top < 0) top = rect.bottom + 15 + offsetY;
         }
         
-        if (step.pos === 'top' || step.pos === 'bottom') {
-            if (left + 320 > window.innerWidth) left = window.innerWidth - 340;
-            if (left < 20) left = 20;
-        } else {
-            if (top + (tooltipRect.height || 150) > window.innerHeight) top = window.innerHeight - (tooltipRect.height || 150) - 20;
-            if (top < 20) top = 20;
-        }
+        const tipW = tooltipRect.width || 320;
+        const tipH = tooltipRect.height || 180;
+        const maxTop = Math.max(16, window.innerHeight - tipH - 16);
+        const maxLeft = Math.max(16, window.innerWidth - tipW - 16);
+        top = Math.max(16, Math.min(top, maxTop));
+        left = Math.max(16, Math.min(left, maxLeft));
 
         tooltip.style.top = `${top + window.scrollY}px`;
         tooltip.style.left = `${left + window.scrollX}px`;
@@ -3854,12 +4032,25 @@ window.ffRunTutorial = function() {
     };
     window.addEventListener('resize', resizeHandler);
 
+    const tutorialKeyHandler = (e) => {
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            cleanup(false);
+        }
+    };
+    document.addEventListener('keydown', tutorialKeyHandler);
+
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) cleanup(false);
+    });
+
     let isCleanedUp = false;
     function cleanup(immediate = false) {
         if (isCleanedUp) return;
         isCleanedUp = true;
         clearInterval(tutorialInterval);
         window.removeEventListener('resize', resizeHandler);
+        document.removeEventListener('keydown', tutorialKeyHandler);
         if (window.ffTearDownTutorial === forceTeardown) {
             window.ffTearDownTutorial = null;
         }
@@ -3919,7 +4110,7 @@ window.ffRunTutorial = function() {
         }
         initState();
         loadCreditAndNcCaches();
-        startVisibilityAwarePolling();
+        if (ffUIEnabled) startVisibilityAwarePolling();
         startWatch();
         
         const injectPortalFeatures = () => {
@@ -3973,13 +4164,22 @@ const GPA_PLANNER_UNIQUE_TIERS = Array.from(new Set(GPA_TIERS_PLANNER.map(t => t
     .filter(t => t.gpa >= 1.0)
     .sort((a, b) => b.gpa - a.gpa);
 
+let _gpaPlannerKey = 'default::unknown';
+
 function debounceSaveSelections() {
+    const saveKey = _gpaPlannerKey;
     clearTimeout(_gpaSaveTimer);
     _gpaSaveTimer = setTimeout(() => {
         try {
-            chrome.storage.local.set({ 
-                ff_gpa_planner_selections: _gpaSelections,
-                ff_gpa_planner_unlocked: _gpaUnlocked
+            chrome.storage.local.get(['ff_gpa_planner_state'], (res) => {
+                const stateMap = (res && res.ff_gpa_planner_state && typeof res.ff_gpa_planner_state === 'object')
+                    ? res.ff_gpa_planner_state
+                    : {};
+                stateMap[saveKey] = {
+                    selections: _gpaSelections,
+                    unlocked: _gpaUnlocked
+                };
+                chrome.storage.local.set({ ff_gpa_planner_state: stateMap });
             });
         } catch(e) {}
     }, 500);
@@ -4058,21 +4258,52 @@ window.ffToggleGpaPlanner = function(marksData) {
     root.appendChild(sidebar);
     _gpaSidebarOpen = true;
     
-    // Read async data
-    chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_cgpa_baseline', 'ff_gpa_show_cgpa', 'ff_gpa_planner_selections', 'ff_gpa_planner_unlocked'], (res) => {
+    // Read async data (scoped per student and per semester)
+    chrome.storage.local.get([
+        'ff_student_caches', 'ff_active_student_id',
+        'ff_credit_cache', 'ff_nc_cache', 'ff_cgpa_baseline', 'ff_gpa_show_cgpa',
+        'ff_gpa_planner_state', 'ff_gpa_planner_selections', 'ff_gpa_planner_unlocked'
+    ], (res) => {
         if (!sidebar.isConnected || !_gpaSidebarOpen) return;
-        _gpaCreditCache = { ...(res.ff_credit_cache || {}), ..._crCache };
-        _gpaNcCache = { ...(res.ff_nc_cache || {}), ..._ncCache };
-        _gpaCgpaBaseline = _cgpaBaseline || res.ff_cgpa_baseline || null;
+        const sid = getCurrentStudentId() || _activeStudentScope || (res && res.ff_active_student_id) || 'default';
+        const semId = window._ffCurrentSemesterId || 'unknown';
+        _gpaPlannerKey = `${sid}::${semId}`;
+
+        const allCaches = (res && res.ff_student_caches && typeof res.ff_student_caches === 'object')
+            ? res.ff_student_caches
+            : {};
+        const scopedCaches = allCaches[sid] || null;
+        const canAdoptLegacy = !res?.ff_active_student_id || res.ff_active_student_id === sid;
+
+        const baseCredits = scopedCaches?.creditCache || (canAdoptLegacy ? (res.ff_credit_cache || {}) : {});
+        const baseNc = scopedCaches?.ncCache || (canAdoptLegacy ? (res.ff_nc_cache || {}) : {});
+        const baseCgpa = scopedCaches?.cgpaBaseline || (canAdoptLegacy ? (res.ff_cgpa_baseline || null) : null);
+
+        _gpaCreditCache = { ...baseCredits, ..._crCache };
+        _gpaNcCache = { ...baseNc, ..._ncCache };
+        _gpaCgpaBaseline = _cgpaBaseline || baseCgpa || null;
         _gpaShowCgpa = res.ff_gpa_show_cgpa !== false;
-        _gpaSelections = res.ff_gpa_planner_selections || {};
-        _gpaUnlocked = res.ff_gpa_planner_unlocked || {};
 
         const currentCodes = new Set();
         marksData.forEach(c => {
             const norm = normalizeCourseCode(c.courseName);
             if (norm) currentCodes.add(norm);
         });
+
+        const stateMap = (res && res.ff_gpa_planner_state && typeof res.ff_gpa_planner_state === 'object')
+            ? res.ff_gpa_planner_state
+            : {};
+        const semState = stateMap[_gpaPlannerKey];
+        if (semState && typeof semState === 'object') {
+            _gpaSelections = { ...(semState.selections || {}) };
+            _gpaUnlocked = { ...(semState.unlocked || {}) };
+        } else if (canAdoptLegacy && res.ff_gpa_planner_selections && Object.keys(res.ff_gpa_planner_selections).some(k => currentCodes.has(k))) {
+            _gpaSelections = { ...res.ff_gpa_planner_selections };
+            _gpaUnlocked = { ...(res.ff_gpa_planner_unlocked || {}) };
+        } else {
+            _gpaSelections = {};
+            _gpaUnlocked = {};
+        }
 
         const cleanSelections = () => {
             Object.keys(_gpaSelections).forEach(k => {
@@ -4234,9 +4465,10 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
         }
 
         const maxPossibleAbsolutePct = totalObtained + ungradedWeight;
+        const maxRoundedPct = Math.round(maxPossibleAbsolutePct);
         const uniqueTiers = GPA_PLANNER_UNIQUE_TIERS;
 
-        const hasRestrictions = (ungradedWeight <= 0.01) || uniqueTiers.some(t => !(maxPossibleAbsolutePct >= t.pct || t.gpa <= currentTier.gpa));
+        const hasRestrictions = (ungradedWeight <= 0.01) || uniqueTiers.some(t => !(maxRoundedPct >= t.pct || t.gpa <= currentTier.gpa));
         let unlockIconHtml = '';
         if (hasRestrictions) {
             const svgLock = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
@@ -4264,7 +4496,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
         }
 
         uniqueTiers.forEach(t => {
-            const isPossible = maxPossibleAbsolutePct >= t.pct || t.gpa <= currentTier.gpa || _gpaUnlocked[code];
+            const isPossible = maxRoundedPct >= t.pct || t.gpa <= currentTier.gpa || _gpaUnlocked[code];
             const labelText = `${t.label} (${t.gpa.toFixed(2)})`;
             if (isPossible || t.gpa === currentTier.gpa) {
                 html += `<option value="${t.gpa}" ${selectedGpa === t.gpa ? 'selected' : ''}>${labelText}</option>`;
@@ -4357,8 +4589,9 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
             }
 
             const maxPossibleAbsolutePct = cObj.totalObtained + cObj.ungradedWeight;
+            const maxRoundedPct = Math.round(maxPossibleAbsolutePct);
             GPA_PLANNER_UNIQUE_TIERS.forEach(t => {
-                const isPossible = maxPossibleAbsolutePct >= t.pct || t.gpa <= cObj.currentTier.gpa || isNowUnlocked;
+                const isPossible = maxRoundedPct >= t.pct || t.gpa <= cObj.currentTier.gpa || isNowUnlocked;
                 const opt = select.querySelector(`option[value="${t.gpa}"]`);
                 if (opt) {
                     if (isPossible || t.gpa === cObj.currentTier.gpa) {

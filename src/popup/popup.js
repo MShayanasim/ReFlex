@@ -10,12 +10,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const logoutBtn = document.getElementById('logoutBtn');
     const userEmailDisplay = document.getElementById('userEmailDisplay');
 
+    function resetLoginBtn() {
+        if (!loginBtn) return;
+        loginBtn.disabled = false;
+        loginBtn.textContent = 'Login with Google';
+        loginBtn.style.backgroundColor = '';
+    }
+
     function updateLoginUI(email) {
         if (email) {
             loginSection.style.display = 'none';
             loggedInSection.style.display = 'flex';
             userEmailDisplay.textContent = email;
         } else {
+            resetLoginBtn();
             loginSection.style.display = 'flex';
             loggedInSection.style.display = 'none';
             userEmailDisplay.textContent = '';
@@ -38,6 +46,10 @@ document.addEventListener('DOMContentLoaded', () => {
         loginBtn.disabled = true;
         loginBtn.textContent = 'Authenticating securely...';
         
+        const stateBytes = new Uint8Array(16);
+        crypto.getRandomValues(stateBytes);
+        const oauthState = Array.from(stateBytes, b => b.toString(16).padStart(2, '0')).join('');
+
         const redirectUri = `https://${chrome.runtime.id}.chromiumapp.org/`;
         const authUrl = 'https://accounts.google.com/o/oauth2/v2/auth' +
             `?client_id=${encodeURIComponent(OAUTH_CLIENT_ID)}` +
@@ -45,6 +57,7 @@ document.addEventListener('DOMContentLoaded', () => {
             `&response_type=code` +
             `&access_type=offline` +
             `&prompt=consent` +
+            `&state=${encodeURIComponent(oauthState)}` +
             `&scope=${encodeURIComponent('https://www.googleapis.com/auth/userinfo.email')}`;
         
         chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: true }, async (redirectUrl) => {
@@ -55,16 +68,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 loginBtn.textContent = 'Error (See Console)';
                 loginBtn.style.backgroundColor = 'var(--danger-color)';
                 setTimeout(() => {
-                    loginBtn.textContent = 'Login with Google';
-                    loginBtn.style.backgroundColor = 'var(--accent-color)';
-                    loginBtn.disabled = false;
+                    resetLoginBtn();
                 }, 3000);
                 return;
             }
 
             try {
-                // Parse the authorization code from the redirect URL query parameters
+                // Parse the authorization code and validate state nonce
                 const params = new URL(redirectUrl).searchParams;
+                if (params.get('state') !== oauthState) {
+                    throw new Error("OAuth state mismatch");
+                }
                 const code = params.get('code');
                 if (!code) throw new Error("No authorization code returned");
 
@@ -101,17 +115,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!userEmail) throw new Error("Email not found");
                 
                 // Store token + expiry + refresh token so the background script can stay logged in
-                chrome.storage.local.set({
-                    isLoggedIn: true,
-                    userEmail: userEmail,
-                    authToken: accessToken,
-                    tokenExpiry: Date.now() + (expiresIn * 1000),
-                    refreshToken: refreshToken
-                }, () => {
-                    loginBtn.textContent = `✓ Logged in as: ${userEmail}`;
-                    loginBtn.style.backgroundColor = 'var(--success-color)';
-                    loginBtn.disabled = true;
-                    updateLoginUI(userEmail);
+                chrome.storage.local.get(['ff_auth_epoch', 'refreshToken', 'userEmail'], (prev) => {
+                    const savedRefresh = refreshToken || (prev && prev.userEmail === userEmail ? prev.refreshToken : undefined);
+                    const payload = {
+                        isLoggedIn: true,
+                        userEmail: userEmail,
+                        authToken: accessToken,
+                        tokenExpiry: Date.now() + (expiresIn * 1000),
+                        ff_auth_epoch: (Number(prev && prev.ff_auth_epoch) || 0) + 1
+                    };
+                    if (savedRefresh) payload.refreshToken = savedRefresh;
+                    chrome.storage.local.set(payload, () => {
+                        loginBtn.textContent = `✓ Logged in as: ${userEmail}`;
+                        loginBtn.style.backgroundColor = 'var(--success-color)';
+                        loginBtn.disabled = true;
+                        updateLoginUI(userEmail);
+                    });
                 });
 
             } catch (err) {
@@ -119,30 +138,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 loginBtn.textContent = 'Error Authenticating';
                 loginBtn.style.backgroundColor = 'var(--danger-color)';
                 setTimeout(() => {
-                    loginBtn.textContent = 'Login with Google';
-                    loginBtn.style.backgroundColor = 'var(--accent-color)';
-                    loginBtn.disabled = false;
+                    resetLoginBtn();
                 }, 3000);
             }
         });
     });
 
-    // Logout logic
+    // Logout logic (delegated to background service worker to prevent refresh races and URL token leaks)
     logoutBtn.addEventListener('click', () => {
-        chrome.storage.local.get(['authToken', 'refreshToken'], (result) => {
-            // Revoke access token
-            if (result.authToken) {
-                fetch(`https://accounts.google.com/o/oauth2/revoke?token=${result.authToken}`)
-                    .catch((e) => console.warn("ReFlex: Access token revocation failed.", e));
+        logoutBtn.disabled = true;
+        chrome.runtime.sendMessage({ action: 'LOGOUT_OAUTH' }, () => {
+            if (chrome.runtime.lastError) {
+                chrome.storage.local.remove(['userEmail', 'isLoggedIn', 'authToken', 'tokenExpiry', 'refreshToken', 'pending_email_queue', 'email_queue_start_time'], () => {
+                    logoutBtn.disabled = false;
+                    updateLoginUI(null);
+                });
+                return;
             }
-            // Revoke refresh token so it can't be reused
-            if (result.refreshToken) {
-                fetch(`https://accounts.google.com/o/oauth2/revoke?token=${result.refreshToken}`)
-                    .catch((e) => console.warn("ReFlex: Refresh token revocation failed.", e));
-            }
-            chrome.storage.local.remove(['userEmail', 'isLoggedIn', 'authToken', 'tokenExpiry', 'refreshToken', 'pending_email_queue', 'email_queue_start_time'], () => {
-                updateLoginUI(null);
-            });
+            logoutBtn.disabled = false;
+            updateLoginUI(null);
         });
     });
 

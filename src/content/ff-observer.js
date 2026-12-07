@@ -28,7 +28,21 @@
     let guardObserver = null;   // watches for #ff-root being removed
     let scanObserver  = null;   // watches for tables to appear (debounced)
     let failSafeTimer = null;   // fallback to remove veil if tables never appear
+    let overhaulSettleUntil = 0; // prevents MV3 cold-start guardObserver duplicate runs
     let syncSidebarTimers = [];
+
+    function isMarksRoute(url) {
+        const r = extractRoute(url || location.href);
+        return r === 'student/marks' || r === 'student/studentmarks' || (r.includes('marks') && !r.includes('plo'));
+    }
+    function isTranscriptRoute(url) {
+        const r = extractRoute(url || location.href);
+        return r === 'student/transcript' || r === 'transcript' || (r.includes('transcript') && !r.includes('plo'));
+    }
+    function isAttendanceRoute(url) {
+        const r = extractRoute(url || location.href);
+        return r === 'student/attendance' || r === 'student/studentattendance' || (r.includes('attendance') && !r.includes('plo'));
+    }
 
     function isUiEnabled() {
         try { return localStorage.getItem('ff_ui_enabled') !== 'false'; }
@@ -84,8 +98,8 @@ function startScanWatcher() {
         debounceTimer = setTimeout(() => {
             // DOM has settled — check if tables are present
             const url = location.href.toLowerCase();
-            if (!url.includes('marks') && !url.includes('transcript') && !url.includes('attendance')) return;
-            if (url.includes('marks') || url.includes('transcript')) {
+            if (!isMarksRoute(url) && !isTranscriptRoute(url) && !isAttendanceRoute(url)) return;
+            if (isMarksRoute(url) || isTranscriptRoute(url)) {
                 if (document.getElementById('ff-root')) return; // already injected
             }
 
@@ -107,11 +121,11 @@ function startScanWatcher() {
 }
 
 function checkTablesReady(url) {
-    if (url.includes('marks')) {
+    if (isMarksRoute(url)) {
         const hasEmptyAlert = document.querySelector('.m-alert--outline.alert-danger');
         if (hasEmptyAlert && hasEmptyAlert.textContent.includes('No Record Found')) return true;
     }
-    if (url.includes('attendance')) {
+    if (isAttendanceRoute(url)) {
         const hasEmptyAlert = document.querySelector('.m-alert--outline.alert-danger');
         if (hasEmptyAlert && hasEmptyAlert.textContent.includes('No Record Found')) return true;
     }
@@ -121,7 +135,7 @@ function checkTablesReady(url) {
     // Use textContent (not innerText) — works before layout is computed.
     // Scan ALL rows, not just first-child, in case the header isn't row 1.
     // Optimization: Short-circuit loop instead of mapping all cells to a new array
-    if (url.includes('marks')) {
+    if (isMarksRoute(url)) {
         for (const t of tables) {
             const cells = t.querySelectorAll('th, td');
             let hasWeightage = false;
@@ -140,7 +154,7 @@ function checkTablesReady(url) {
         }
     }
 
-    if (url.includes('transcript')) {
+    if (isTranscriptRoute(url)) {
         for (const t of tables) {
             const cells = t.querySelectorAll('th, td');
             let hasCode = false;
@@ -159,7 +173,7 @@ function checkTablesReady(url) {
         }
     }
 
-    if (url.includes('attendance')) {
+    if (isAttendanceRoute(url)) {
         for (const t of tables) {
             const cells = t.querySelectorAll('th, td');
             for (const c of cells) {
@@ -177,12 +191,13 @@ function triggerOverhaul(url) {
         document.documentElement.classList.remove('ff-veil-native');
         return;
     }
-    if (url.includes('marks'))           window.ffRunMarks      && window.ffRunMarks();
-    else if (url.includes('transcript')) window.ffRunTranscript && window.ffRunTranscript();
-    else if (url.includes('attendance')) window.ffRunAttendance && window.ffRunAttendance();
+    overhaulSettleUntil = Date.now() + 1500;
+    if (isMarksRoute(url))           window.ffRunMarks      && window.ffRunMarks();
+    else if (isTranscriptRoute(url)) window.ffRunTranscript && window.ffRunTranscript();
+    else if (isAttendanceRoute(url)) window.ffRunAttendance && window.ffRunAttendance();
 
     // Guard watcher only for pages where we replace the UI (not attendance)
-    if (!url.includes('attendance')) startGuardWatcher(url);
+    if (!isAttendanceRoute(url)) startGuardWatcher(url);
 
     // Unveil the page now that our gorgeous UI is injected!
     document.documentElement.classList.remove('ff-veil-native');
@@ -203,7 +218,7 @@ function startGuardWatcher(url) {
         if (!isUiEnabled()) return;
         const root = document.getElementById('ff-root');
 
-        if (!root) {
+        if (!root && Date.now() >= overhaulSettleUntil) {
             // Our UI was wiped — re-inject after a short settle
             clearTimeout(debounceTimer);
             debounceTimer = setTimeout(() => {
@@ -283,9 +298,9 @@ function handleNavChange() {
     syncSidebar();
 
     const url = location.href.toLowerCase();
-    const key = url.includes('marks')       ? 'marks'
-              : url.includes('transcript')  ? 'transcript'
-              : url.includes('attendance')  ? 'attendance'
+    const key = isMarksRoute(url)       ? 'marks'
+              : isTranscriptRoute(url)  ? 'transcript'
+              : isAttendanceRoute(url)  ? 'attendance'
               : null;
 
     const samePageAlreadyDone =
@@ -294,7 +309,7 @@ function handleNavChange() {
         window.ffInjectTopbarToggle && window.ffInjectTopbarToggle();
         window.ffInjectUpdateNote && window.ffInjectUpdateNote();
         window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
-        if (url.includes('feedbackquestions')) window.ffRunFeedback && window.ffRunFeedback();
+        if (url.includes('feedbackquestions') && isUiEnabled()) window.ffRunFeedback && window.ffRunFeedback();
         return;
     }
 
@@ -313,7 +328,6 @@ function handleNavChange() {
         window.ffInjectTopbarToggle && window.ffInjectTopbarToggle();
         window.ffInjectUpdateNote && window.ffInjectUpdateNote();
         window.ffSyncSidebarState && window.ffSyncSidebarState();
-        if (url.includes('feedbackquestions')) window.ffRunFeedback && window.ffRunFeedback();
         return;
     }
 
@@ -416,7 +430,8 @@ function buildSnapshotKey(courseName, catName, itemLabel) {
 
 function diffAndSave(marksData, semesterId, callback) {
     const semName = document.querySelector('select#SemId option:checked')?.textContent?.trim() || semesterId;
-    chrome.runtime.sendMessage({ action: 'processDiff', marksData, semesterId, semesterName: semName }, (response) => {
+    const studentId = window.ffGetCurrentStudentId ? window.ffGetCurrentStudentId() : null;
+    chrome.runtime.sendMessage({ action: 'processDiff', marksData, semesterId, semesterName: semName, studentId }, (response) => {
         if (callback && response && response.changedKeys) {
             callback(new Set(response.changedKeys), response.allUpdates || []);
         } else if (callback) {
@@ -426,8 +441,11 @@ function diffAndSave(marksData, semesterId, callback) {
 }
 
 
-    window.ffDiffAndSave  = diffAndSave;
-    window.ffBuildKey     = buildSnapshotKey;
-    window.ffWatch        = watchNavigation;
-    window.ffSetUiEnabled = setUiEnabled;
+    window.ffDiffAndSave        = diffAndSave;
+    window.ffBuildKey           = buildSnapshotKey;
+    window.ffWatch              = watchNavigation;
+    window.ffSetUiEnabled       = setUiEnabled;
+    window.ffIsMarksRoute       = isMarksRoute;
+    window.ffIsTranscriptRoute  = isTranscriptRoute;
+    window.ffIsAttendanceRoute  = isAttendanceRoute;
 })();

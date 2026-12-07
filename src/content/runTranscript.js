@@ -67,7 +67,7 @@
             statsText += ' ' + (table.previousElementSibling.textContent || '');
         }
         const colParent = table.closest('.col-md-6, .col-lg-6, [class*="col-"]') || table.parentElement;
-        if (colParent) {
+        if (colParent && colParent.querySelectorAll('table').length === 1) {
             const pullRight = colParent.querySelector('.pull-right, [class*="pull-"]');
             if (pullRight) {
                 statsText += ' ' + (pullRight.textContent || '');
@@ -81,14 +81,13 @@
         const sem = { name: semName, courses: [], portalCrAtt, portalCrErnd };
 
         // Resolve column indices once per semester table instead of per row
+        const codeColIdx = hCells.findIndex(h => h === 'code' || h === 'course code');
         const resolveColIdx = (name) => {
-            let idx = name === 'code'
-                ? hCells.findIndex(h => h === 'code' || h === 'course code')
-                : hCells.indexOf(name);
+            let idx = name === 'code' ? codeColIdx : hCells.indexOf(name);
             if (idx === -1) {
                 // Fallbacks if exactly "course name", "crdhrs", "type", or "remarks" aren't found
                 if (name === 'course name') {
-                    idx = hCells.findIndex(h => h.includes('course'));
+                    idx = hCells.findIndex((h, i) => i !== codeColIdx && h.includes('course'));
                 } else if (name === 'crdhrs') {
                     idx = hCells.findIndex(h => h.includes('cr.') || h.includes('crd') || h.includes('credit') || /\bcr\b/.test(h));
                 } else if (name === 'type') {

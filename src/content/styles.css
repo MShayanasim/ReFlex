@@ -3092,6 +3092,12 @@ html.ff-dark #ff-autofill-panel.ff-autofill-panel {
     padding: 7px 18px;
 }
 .ff-af-submit:hover { background: #1D4ED8; }
+.ff-af-submit.is-confirming {
+    background: #059669;
+    color: #ffffff;
+    min-width: 88px;
+}
+.ff-af-submit.is-confirming:hover { background: #047857; }
 
 html.ff-dark .ff-af-clear {
     background: #0D182B !important;
@@ -3110,6 +3116,13 @@ html.ff-dark .ff-af-submit {
 }
 html.ff-dark .ff-af-submit:hover {
     background: #7DD3FC !important;
+}
+html.ff-dark .ff-af-submit.is-confirming {
+    background: #34D399 !important;
+    color: #0B1324 !important;
+}
+html.ff-dark .ff-af-submit.is-confirming:hover {
+    background: #6EE7B7 !important;
 }
 
 /* ── Attendance Subject Tab Warning Dot (ff-attendance.js) ─────────────── */
@@ -3353,6 +3366,21 @@ html.ff-dark .m-dropdown:not(.m-topbar__user-profile) .m-dropdown__body .btn * {
     color: #1e293b;
     margin-bottom: 8px;
 }
+.ff-repeat-pill {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    margin-left: 8px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: 0.02em;
+    background: rgba(217, 119, 6, 0.12);
+    border: 1px solid rgba(217, 119, 6, 0.35);
+    color: #b45309;
+}
 .ff-tr-meta {
     display: flex;
     gap: 8px;
@@ -3400,6 +3428,11 @@ html.ff-dark .ff-subject-gpa-unit {
 
 html.ff-dark .ff-transcript-row { border-color: #1E2F4D !important; }
 html.ff-dark .ff-tr-name { color: #F4EDE0 !important; }
+html.ff-dark .ff-repeat-pill {
+    background: rgba(251, 191, 36, 0.14) !important;
+    border-color: rgba(251, 191, 36, 0.38) !important;
+    color: #FCD34D !important;
+}
 html.ff-dark .ff-tr-code { color: #94A3B8 !important; }
 html.ff-dark .ff-tr-sep { color: #1E2F4D !important; }
 html.ff-dark .ff-tr-weight { color: #38BDF8 !important; }

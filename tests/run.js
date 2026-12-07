@@ -687,6 +687,199 @@ suite('Attendance', '2. Unstarted course & shortage warning tiers behave correct
     assert.strictEqual(tDrop.danger, true);
 });
 
+// ── 5. v3.0 Hardening Regression Tests ───────────────────────────────────
+suite('Build', 'Manifest uses https-only patterns, min Chrome 109, no unused oauth2, and worker parses cleanly', () => {
+    const manifest = JSON.parse(readRootFile('manifest.json'));
+    assert.strictEqual(manifest.minimum_chrome_version, '109');
+    assert.strictEqual(manifest.oauth2, undefined, 'unused oauth2 block should be removed');
+    for (const p of manifest.host_permissions || []) {
+        assert.ok(p.startsWith('https://'), `host_permission must use https://, got ${p}`);
+    }
+    for (const cs of manifest.content_scripts || []) {
+        for (const m of [...(cs.matches || []), ...(cs.exclude_matches || [])]) {
+            assert.ok(m.startsWith('https://'), `content_script pattern must use https://, got ${m}`);
+        }
+    }
+    for (const war of manifest.web_accessible_resources || []) {
+        for (const m of war.matches || []) {
+            assert.ok(m.startsWith('https://'), `WAR match must use https://, got ${m}`);
+        }
+    }
+    execFileSync(process.execPath, ['--check', path.join(ROOT, 'cloudflare-worker', 'src', 'worker.js')], { stdio: 'pipe' });
+});
+
+suite('Build', 'scripts/pack.js uses explicit allowlist excluding dev & secret files', () => {
+    const packSrc = readRootFile('scripts/pack.js');
+    const fnStart = packSrc.indexOf('const ALLOWED_TOP_LEVEL');
+    const fnEnd = packSrc.indexOf('function collectFiles');
+    assert.ok(fnStart >= 0 && fnEnd > fnStart, 'expected allowlist & collectFiles in scripts/pack.js');
+    const sandbox = { Set, Boolean, console };
+    vm.createContext(sandbox);
+    vm.runInContext(packSrc.slice(fnStart, fnEnd) + '\nfunction testExclude(rel, name, isTop) { return shouldExclude(rel, name, isTop); }', sandbox);
+
+    assert.strictEqual(sandbox.testExclude('manifest.json', 'manifest.json', true), false);
+    assert.strictEqual(sandbox.testExclude('src', 'src', true), false);
+    assert.strictEqual(sandbox.testExclude('assets', 'assets', true), false);
+    assert.strictEqual(sandbox.testExclude('tests', 'tests', true), true);
+    assert.strictEqual(sandbox.testExclude('scripts', 'scripts', true), true);
+    assert.strictEqual(sandbox.testExclude('cloudflare-worker', 'cloudflare-worker', true), true);
+    assert.strictEqual(sandbox.testExclude('.vscode', '.vscode', true), true);
+    assert.strictEqual(sandbox.testExclude('PRIVACY.md', 'PRIVACY.md', true), true);
+    assert.strictEqual(sandbox.testExclude('src/.env.local', '.env.local', false), true);
+    assert.strictEqual(sandbox.testExclude('src/key.pem', 'key.pem', false), true);
+});
+
+suite('CGPA', '9. Transcript dashboard deduplicates repeated courses for CGPA matching GPA Planner', () => {
+    const semesters = [
+        {
+            name: 'Fall 2024',
+            courses: [
+                { code: 'CS1001', name: 'PF', grade: 'F', points: '0.00', crhrs: '3' },
+                { code: 'MT1001', name: 'Calc', grade: 'A', points: '4.00', crhrs: '3' }
+            ]
+        },
+        {
+            name: 'Spring 2025',
+            courses: [
+                { code: 'CS1001', name: 'PF', grade: 'B+', points: '3.33', crhrs: '3' },
+                { code: 'CS1002', name: 'OOP', grade: 'A-', points: '3.67', crhrs: '3' }
+            ]
+        }
+    ];
+    cgpa.computeTranscriptSemesterMetrics(semesters);
+    assert.strictEqual(semesters[0].sgpa, '2.00');
+    assert.strictEqual(semesters[0].cgpa, '2.00');
+    assert.strictEqual(semesters[1].sgpa, '3.50');
+    const expectedCgpa = ((4.00 * 3 + 3.33 * 3 + 3.67 * 3) / 9).toFixed(2);
+    assert.strictEqual(semesters[1].cgpa, expectedCgpa);
+    assert.strictEqual(semesters[1].cumEarnedCrHrs, 9);
+    assert.strictEqual(semesters[0].courses[0]._isRepeat, false);
+    assert.strictEqual(semesters[0].courses[0]._repeatCount, 0);
+    assert.strictEqual(semesters[1].courses[0]._isRepeat, true);
+    assert.strictEqual(semesters[1].courses[0]._repeatCount, 1);
+    assert.strictEqual(semesters[1].courses[1]._isRepeat, false);
+});
+
+suite('CGPA', '10. GPA Planner achievability uses FAST .5 rounding parity', () => {
+    const roundedA = Math.round(85.6);
+    const roundedJustBelowA = Math.round(85.4);
+    assert.ok(roundedA >= 86, '85.6 should round to 86 (A)');
+    assert.ok(roundedJustBelowA < 86, '85.4 should round to 85 (below A)');
+    assert.strictEqual(cgpa.pctToGrade(85.6).label, 'A');
+    assert.strictEqual(cgpa.pctToGrade(85.4).label, 'A-');
+});
+
+suite('Routing', 'Strict Marks/Transcript/Attendance routing excludes MarksPLOReport', () => {
+    const obsJs = readRootFile('src/content/ff-observer.js');
+    const start = obsJs.indexOf('function extractRoute(url)');
+    const end = obsJs.indexOf('function syncSidebar()');
+    const s2Start = obsJs.indexOf('function isMarksRoute(url)');
+    const s2End = obsJs.indexOf('function startScanWatcher()');
+    assert.ok(start > 0 && end > start && s2Start > 0 && s2End > s2Start, 'observer route helpers not found');
+
+    const sandbox = { URL };
+    vm.createContext(sandbox);
+    vm.runInContext([obsJs.slice(start, end), obsJs.slice(s2Start, s2End)].join('\n'), sandbox);
+
+    assert.strictEqual(sandbox.isMarksRoute('https://flexstudent.nu.edu.pk/Student/Marks'), true);
+    assert.strictEqual(sandbox.isMarksRoute('https://flexstudent.nu.edu.pk/#/Student/StudentMarks?SemId=20263'), true);
+    assert.strictEqual(sandbox.isMarksRoute('https://flexstudent.nu.edu.pk/Student/MarksPLOReport'), false);
+    assert.strictEqual(sandbox.isTranscriptRoute('https://flexstudent.nu.edu.pk/Student/Transcript'), true);
+    assert.strictEqual(sandbox.isAttendanceRoute('https://flexstudent.nu.edu.pk/Student/Attendance'), true);
+});
+
+suite('Parser', 'Offscreen Grand Total skip guard & Transcript Course-Code collision guard', () => {
+    const offscreenJs = readRootFile('src/offscreen/offscreen.js');
+    assert.ok(offscreenJs.includes("table.querySelector('tr.GrandtotalColumn')"), 'offscreen.js must skip GrandtotalColumn tables');
+    assert.ok(offscreenJs.includes('if (headerRowIdx === -1 || isGrandTotalTable) return;'), 'offscreen.js must skip isGrandTotalTable');
+
+    const trJs = readRootFile('src/content/runTranscript.js');
+    assert.ok(trJs.includes("i !== codeColIdx && h.includes('course')"), 'runTranscript.js must exclude code column when resolving course name');
+    assert.ok(trJs.includes("colParent.querySelectorAll('table').length === 1"), 'runTranscript.js must scope pull-right summary lookup to single-table containers');
+});
+
+suite('Attendance', 'Headerless-thead 0-class table, 0-duration row, and fractional hour rounding', () => {
+    const attJs = readRootFile('src/content/ff-attendance.js');
+    const getRowsStart = attJs.indexOf('function getDataRows(table)');
+    const getRowsEnd = attJs.indexOf('function extractCourseCode(');
+    assert.ok(getRowsStart > 0 && getRowsEnd > getRowsStart, 'getDataRows not found in ff-attendance.js');
+
+    const sandbox = { Array };
+    vm.createContext(sandbox);
+    vm.runInContext(attJs.slice(getRowsStart, getRowsEnd), sandbox);
+
+    const headerRow = { querySelector: () => ({ tagName: 'TH' }), textContent: 'Lecture Date Presence Duration' };
+    const fakeHeaderlessTable = {
+        querySelector: (sel) => sel === 'thead' ? null : (sel === 'tbody' ? { querySelectorAll: () => [headerRow] } : null),
+        querySelectorAll: () => [headerRow]
+    };
+    const rows = sandbox.getDataRows(fakeHeaderlessTable);
+    assert.strictEqual(rows.length, 0, '0-class headerless table must return 0 data rows');
+
+    assert.ok(attJs.includes('Number.isFinite(parsedDur) && parsedDur >= 0 ? parsedDur : 1'), '0-duration row must stay 0 instead of defaulting to 1');
+    assert.ok(attJs.includes('Math.round(absentHours * 100) / 100'), 'absentHours must round fractional hours cleanly');
+});
+
+suite('Letter', 'FA grade finalized, per-student isolation, and grade recheck updates opened letter', () => {
+    const letterJs = readRootFile('src/content/ff-transcript-letter.js');
+    let currentStudent = '24K-0001';
+    let fakeLocal = {};
+    const sandbox = {
+        window: {
+            FF_LETTER_DATA: JSON.parse(readRootFile('assets/data/ff-letter-messages.json')),
+            ffGetCurrentStudentId: () => currentStudent
+        },
+        document: { querySelector: () => null },
+        sessionStorage: { getItem: () => null, setItem: () => {} },
+        chrome: {
+            runtime: { getURL: (p) => p, lastError: null },
+            storage: {
+                local: {
+                    get: (keys, cb) => cb({ ff_transcript_letters: fakeLocal.ff_transcript_letters || {} }),
+                    set: (obj, cb) => { Object.assign(fakeLocal, obj); if (cb) cb(); }
+                }
+            }
+        },
+        Set, Map, Math, Number, String, Boolean, Array, Object, Date, JSON, Uint32Array, console,
+        crypto: require('crypto').webcrypto
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(letterJs, sandbox);
+
+    const L = sandbox.window._ffTranscriptLetterInternal;
+    // 1. FA grade is accepted as finalized
+    const semWithFa = {
+        name: 'Fall 2026',
+        sgpa: '2.40',
+        gpaCrHrs: 12,
+        courses: [
+            { code: 'CS1001', grade: 'FA', crhrs: '3' },
+            { code: 'CS1002', grade: 'B', crhrs: '3' }
+        ]
+    };
+    assert.strictEqual(L.isSemesterFinalized(semWithFa), true);
+
+    // 2. Per-student isolation & recheck update on opened letter
+    const semInfo = L.parseSemesterInfo('Fall 2026');
+    const store = {};
+    const r1 = L.getOrCreateRecord(semInfo, '3.45', store);
+    assert.strictEqual(r1.record.tierId, 'high');
+    r1.record.opened = true;
+
+    // Recheck bumps 3.45 -> 3.62 (Dean's List) even after opened
+    const r1Updated = L.getOrCreateRecord(semInfo, '3.62', store);
+    assert.strictEqual(r1Updated.record.tierId, 'dean');
+    assert.strictEqual(r1Updated.record.sgpa, '3.62');
+    assert.strictEqual(r1Updated.record.opened, true);
+
+    // Switch to Student 2 on same Chrome profile -> fresh unopened letter with Student 2's SGPA
+    currentStudent = '24K-0002';
+    const r2 = L.getOrCreateRecord(semInfo, '2.30', store);
+    assert.strictEqual(r2.record.tierId, 'resilient');
+    assert.strictEqual(r2.record.sgpa, '2.30');
+    assert.strictEqual(r2.record.opened, false);
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 let passed = 0;
 let failed = 0;

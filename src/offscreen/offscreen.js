@@ -8,7 +8,37 @@ function stripInlineHandlers(html) {
         });
 }
 
+function extractStudentIdFromDoc(doc) {
+    try {
+        if (!doc || typeof doc.querySelector !== 'function') return null;
+        const containers = doc.querySelectorAll('.m-topbar__user-profile, #m_header_topbar, .m-card-user');
+        for (const el of containers) {
+            const rollMatch = (el.textContent || '').match(/\b(\d{2}[A-Z]-\d{4})\b/i);
+            if (rollMatch) return rollMatch[1].toUpperCase();
+        }
+        const emailEl = doc.querySelector('.m-card-user__email');
+        if (emailEl) {
+            const email = emailEl.textContent.trim().toLowerCase();
+            if (email && email.includes('@')) return email;
+        }
+        const nameEl = doc.querySelector('.m-topbar__username, .m-topbar .username');
+        if (nameEl) {
+            const cleaned = nameEl.textContent
+                .replace(/^(hello|hi|welcome)[,:\s]+/i, '')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .toLowerCase();
+            if (cleaned && cleaned !== 'student' && cleaned !== 'user') {
+                const slug = cleaned.replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+                if (slug) return slug;
+            }
+        }
+    } catch (e) {}
+    return null;
+}
+
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (sender && sender.id && sender.id !== chrome.runtime.id) return;
     if (request.type === 'GENERATE_TRANSCRIPT_PDF') {
         try {
             if (typeof window.ffGenerateTranscriptPdf !== 'function') {
@@ -26,6 +56,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             // Parse raw HTML string into a DOM Document
             const parser = new DOMParser();
             const doc = parser.parseFromString(stripInlineHandlers(request.html), 'text/html');
+
+            // ── Extract student identity from topbar (when full portal document) ──
+            const studentId = extractStudentIdFromDoc(doc);
 
             // ── Extract semester info from native dropdown ──
             let semesterInfo = null;
@@ -47,6 +80,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             let marksData = [];
 
             tables.forEach(table => {
+                if (table.querySelector('tr.GrandtotalColumn')) return;
                 const rows = Array.from(table.querySelectorAll('tr, .m-datatable__row'));
 
                 // Find the header row (must have weightage + obtained)
@@ -75,7 +109,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                         break;
                     }
                 }
-                if (headerRowIdx === -1) return;
+                if (headerRowIdx === -1 || isGrandTotalTable) return;
 
                 // ── Course name: walk UP the DOM looking for a heading with a course code ──
                 let courseName = '';
@@ -264,7 +298,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 };
             });
 
-            sendResponse({ success: true, marksData, semesterInfo });
+            sendResponse({ success: true, marksData, semesterInfo, studentId });
         } catch (e) {
             sendResponse({ success: false, error: e.toString() });
         }

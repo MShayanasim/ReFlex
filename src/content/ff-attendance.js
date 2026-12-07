@@ -67,12 +67,14 @@ function runAttendance() {
             document.querySelectorAll('.ff-att-bar').forEach(el => el.remove());
             clearTabWarningDots();
             // Unhide any rows that were previously hidden by the "Show Absents Only" filter
-            document.querySelectorAll('table tr').forEach(row => {
-                if (row.style.display === 'none') row.style.display = '';
+            document.querySelectorAll('table tr[data-ff-att-hidden="1"]').forEach(row => {
+                row.style.display = '';
+                delete row.dataset.ffAttHidden;
             });
             _activeTables.forEach((_, tbl) => {
                 tbl._ffAttFiltered = false;
                 delete tbl._ffCourseHeading;
+                delete tbl._ffAttSig;
             });
             // Clear processed cache so bars are rebuilt with new theme colours
             _processedTables = new WeakSet();
@@ -109,12 +111,26 @@ function runAttendance() {
 }
 
 // ── Find & process every attendance table on the visible page ─────────────
+function getTableSignature(table) {
+    const rows = getDataRows(table);
+    return `${rows.length}|${rows.map(r => r.textContent.trim().length).join(',')}`;
+}
+
 function enhanceAttendanceTables() {
     const missingCodes = [];
     let cachedTabLinks = null;
     document.querySelectorAll('table').forEach(table => {
-        // Skip if already processed
-        if (_processedTables.has(table)) return;
+        if (_processedTables.has(table)) {
+            const meta = _activeTables.get(table);
+            if (meta) {
+                const nextSig = getTableSignature(table);
+                if (nextSig !== table._ffAttSig) {
+                    if (!cachedTabLinks) cachedTabLinks = getSubjectTabLinks();
+                    buildBar(table, meta.presenceIdx, meta.durationIdx, cachedTabLinks);
+                }
+            }
+            return;
+        }
 
         const hCells = Array.from(
             table.querySelectorAll('tr:first-child th, tr:first-child td')
@@ -191,7 +207,7 @@ const PERFECT_ATT_MSGS = [
     '100% attendance. Teacher se zyada toh aap class mein hote ho.',
     '100% attendance! Keep up the consistency, it genuinely pays off.',
     '8 baje ki class bhi nahi chhori? Respect hai ustaad.',
-    'Mood bana to {maxAbsents} ka poora quota semester ke baad use karlena.',
+    'Mood bana to {maxAbsents}h ka poora quota semester ke baad use karlena.',
     'Zero bunks so far. Aapki neend ko salaam.',
     'Not a single absent yet. Proxy lagane walon ke liye ek misaal.',
     'Zero absents so far — solid discipline, keep it going!',
@@ -271,6 +287,7 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
 
     // ─ count absent HOURS (each absent lecture × its duration) ─
     const dataRows = getDataRows(table);
+    table._ffAttSig = `${dataRows.length}|${dataRows.map(r => r.textContent.trim().length).join(',')}`;
     let absentHours = 0;
     let hasMarkedClasses = false;
     dataRows.forEach(row => {
@@ -284,10 +301,12 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
         row.classList.toggle('ff-att-row-absent', isAbsentRow);
         if (presCell) presCell.classList.toggle('ff-att-cell-absent', isAbsentRow);
         if (isAbsentRow) {
-            const dur = durationIdx >= 0 ? (parseFloat(tds[durationIdx]?.textContent) || 1) : 1;
+            const parsedDur = durationIdx >= 0 ? parseFloat(tds[durationIdx]?.textContent) : NaN;
+            const dur = Number.isFinite(parsedDur) && parsedDur >= 0 ? parsedDur : 1;
             absentHours += dur;
         }
     });
+    absentHours = Math.round(absentHours * 100) / 100;
 
     const absents = absentHours; // alias for readability below
     const isPerfect = absents === 0 && hasMarkedClasses;
@@ -344,12 +363,21 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
             rows.forEach(row => {
                 const presCell = row.querySelectorAll('td')[presenceIdx];
                 const isAbsent = presCell && presCell.textContent.trim().toUpperCase() === 'A';
-                row.style.display = isAbsent ? '' : 'none';
+                if (isAbsent) {
+                    row.style.display = '';
+                    delete row.dataset.ffAttHidden;
+                } else {
+                    row.style.display = 'none';
+                    row.dataset.ffAttHidden = '1';
+                }
             });
             sortBtn.textContent = 'Show All';
             filtered = true;
         } else {
-            rows.forEach(row => row.style.display = '');
+            rows.forEach(row => {
+                row.style.display = '';
+                delete row.dataset.ffAttHidden;
+            });
             sortBtn.textContent = 'Show Absents Only';
             filtered = false;
         }
@@ -371,11 +399,16 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 function getDataRows(table) {
-    // Returns only data rows (skipping header)
+    // Returns only data rows (skipping header even on headerless-<thead> tables with implicit <tbody>)
+    const thead = table.querySelector('thead');
     const tbody = table.querySelector('tbody');
-    if (tbody) return Array.from(tbody.querySelectorAll('tr'));
-    // No tbody — skip first row (header)
-    return Array.from(table.querySelectorAll('tr')).slice(1);
+    if (thead && tbody) return Array.from(tbody.querySelectorAll('tr'));
+    const allRows = Array.from((tbody || table).querySelectorAll('tr'));
+    if (allRows.length === 0) return [];
+    const first = allRows[0];
+    const hasTh = first.querySelector('th') !== null;
+    const isHeaderText = first.textContent.trim().toLowerCase().includes('presence');
+    return (!thead && (hasTh || isHeaderText)) ? allRows.slice(1) : allRows;
 }
 
 function extractCourseCode(text) {
@@ -599,11 +632,12 @@ function enhanceSemesterDropdown() {
         const item = document.createElement('button');
         item.type = 'button';
         item.className = 'ff-semester-option' + (isSelected ? ' active' : '');
+        item.dataset.value = opt.value;
         item.setAttribute('role', 'option');
         item.setAttribute('aria-selected', isSelected ? 'true' : 'false');
         item.textContent = optLabel;
         item.addEventListener('click', (e) => {
-            if (opt.value === selectedValue) {
+            if (opt.value === nativeSelect.value) {
                 syncSemOpen(false);
                 if (e.detail === 0) semBtn.focus();
                 return;
@@ -612,16 +646,31 @@ function enhanceSemesterDropdown() {
             syncSemOpen(false);
             semBtnLabel.textContent = optLabel + ' (Loading...)';
             clearTimeout(_attSemLoadingTimer);
+            let submitFallbackTimer = null;
+            const cancelTimers = () => {
+                clearTimeout(_attSemLoadingTimer);
+                clearTimeout(submitFallbackTimer);
+            };
             _attSemLoadingTimer = setTimeout(() => {
-                if (semBtnLabel.isConnected) semBtnLabel.textContent = prevLabel;
+                if (semBtnLabel.isConnected) semBtnLabel.textContent = nativeSelect.selectedOptions[0]?.textContent?.trim() || prevLabel;
             }, 5000);
-            window.addEventListener('pagehide', () => clearTimeout(_attSemLoadingTimer), { once: true });
+            window.addEventListener('pagehide', cancelTimers, { once: true });
 
             nativeSelect.value = opt.value;
+            dropdown.querySelectorAll('.ff-semester-option').forEach(btnOpt => {
+                const nowActive = btnOpt.dataset.value === opt.value;
+                btnOpt.classList.toggle('active', nowActive);
+                btnOpt.setAttribute('aria-selected', nowActive ? 'true' : 'false');
+            });
             nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
-            if (!nativeSelect.getAttribute('onchange')) {
+            if (typeof window.$ !== 'undefined') window.$(nativeSelect).trigger('change');
+            else if (!nativeSelect.getAttribute('onchange')) {
                 const form = nativeSelect.closest('form');
-                if (form) form.submit();
+                if (form) {
+                    submitFallbackTimer = setTimeout(() => {
+                        if (nativeSelect.isConnected && form.isConnected) form.submit();
+                    }, 150);
+                }
             }
         });
         dropdown.appendChild(item);
@@ -701,14 +750,14 @@ function tearDownAttendance() {
     _lastAttIsDark = null;
     clearTimeout(attTimer);
     const bars = document.querySelectorAll('.ff-att-bar');
-    if (bars.length > 0) {
-        document.querySelectorAll('table tr').forEach(row => {
-            if (row.style.display === 'none') row.style.display = '';
-        });
-    }
+    document.querySelectorAll('table tr[data-ff-att-hidden="1"]').forEach(row => {
+        row.style.display = '';
+        delete row.dataset.ffAttHidden;
+    });
     _activeTables.forEach((_, tbl) => {
         tbl._ffAttFiltered = false;
         delete tbl._ffCourseHeading;
+        delete tbl._ffAttSig;
     });
     document.querySelectorAll('table.ff-att-table').forEach(tbl => tbl.classList.remove('ff-att-table'));
     bars.forEach(el => el.remove());

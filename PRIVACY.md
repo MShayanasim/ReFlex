@@ -1,6 +1,6 @@
 # ReFlex - Privacy Policy
 
-**Last updated:** June 12, 2026
+**Last updated:** December 6, 2026
 
 ## Overview
 
@@ -57,8 +57,10 @@ ReFlex uses Chrome extension storage to persist:
 | OAuth access token, refresh token, and expiry | Keeps optional email notifications authenticated | `local` |
 | Pending email queue | Holds grade-update summaries until they are sent successfully | `local` |
 | Email auth cooldown timestamp | Prevents notification spam if your token expires | `local` |
-| GPA Planner projections | Saves local target-grade selections | `local` |
-| Transcript credit-hour cache | Powers GPA Planner and attendance helpers | `local` |
+| GPA Planner & CGPA projections | Saves local target-grade selections, CGPA baseline cache, and display toggles | `local` |
+| Transcript credit-hour & course cache | Powers GPA Planner, CGPA projection, and attendance helpers | `local` |
+| Transcript celebration letters | Tracks unlocked or viewed semester letters locally | `local` |
+| Sidebar & release-notice state | Remembers sidebar layout, cached Marks route, and dismissed update notes | `local` / `localStorage` |
 | Tutorial status | Avoids replaying the first-time tutorial unnecessarily | `local` |
 
 You can clear locally stored data by logging out of email notifications, clearing extension/site data in your browser profile, or uninstalling the extension.
@@ -72,7 +74,7 @@ You can clear locally stored data by logging out of email notifications, clearin
 | `alarms` | Allows periodic background checks for grade updates and pending email delivery. |
 | `offscreen` | Parses Flex portal HTML in the Manifest V3 background context without opening a visible tab. |
 | `notifications` | Shows local browser notifications if email delivery or authentication needs user attention. |
-| `host_permissions` for `*://flexstudent.nu.edu.pk/*` | Allows ReFlex to run only on the FAST-NUCES Flex student portal and fetch portal pages needed for grade checks. |
+| `host_permissions` for `https://flexstudent.nu.edu.pk/*` | Allows ReFlex to run only on the FAST-NUCES Flex student portal and fetch portal pages needed for grade checks. |
 
 ReFlex does not request `activeTab`, `tabs`, browsing history, cookies, or access to all websites.
 
@@ -83,6 +85,7 @@ ReFlex uses:
 - **Google OAuth / Google userinfo** - to obtain your email address for optional notifications.
 - **Cloudflare Workers** - to securely exchange/refresh OAuth tokens and route email notification requests.
 - **Brevo** - to deliver notification emails.
+- **Tally** - hosts optional feedback and uninstall survey forms opened via external links; no extension data is sent automatically unless you choose to submit a form.
 
 No analytics services, advertising SDKs, telemetry tools, tracking pixels, or remotely hosted frontend code are used by the extension.
 
