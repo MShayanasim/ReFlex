@@ -880,20 +880,344 @@ suite('Letter', 'FA grade finalized, per-student isolation, and grade recheck up
     assert.strictEqual(r2.record.opened, false);
 });
 
-// ── Runner ───────────────────────────────────────────────────────────────
-let passed = 0;
-let failed = 0;
-for (const s of suites) {
-    try {
-        s.fn();
-        passed++;
-        console.log(`PASS [${s.group}] ${s.name}`);
-    } catch (err) {
-        failed++;
-        console.error(`FAIL [${s.group}] ${s.name}`);
-        console.error('  ', err && err.message ? err.message : err);
+// ── 9. Marks Diff, Migration & Student Isolation Tests ──────────────────
+function createBgSandbox(initialLocal = {}, initialSync = {}) {
+    const clone = (v) => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+    const localStore = clone(initialLocal);
+    const syncStore = clone(initialSync);
+    let writeBadgesCount = 0;
+
+    function makeStorageArea(store, isSync = false) {
+        return {
+            get(keys, cb) {
+                let out = {};
+                if (keys === null || keys === undefined) {
+                    Object.entries(store).forEach(([k, v]) => { out[k] = clone(v); });
+                } else if (Array.isArray(keys)) {
+                    keys.forEach(k => { if (k in store) out[k] = clone(store[k]); });
+                } else if (typeof keys === 'string') {
+                    if (keys in store) out[keys] = clone(store[keys]);
+                } else if (typeof keys === 'object') {
+                    Object.entries(keys).forEach(([k, def]) => {
+                        out[k] = k in store ? clone(store[k]) : clone(def);
+                    });
+                }
+                Promise.resolve().then(() => cb(out));
+            },
+            set(obj, cb) {
+                Object.entries(obj || {}).forEach(([k, v]) => { store[k] = clone(v); });
+                if (!isSync && obj && 'ff_badge_timestamps' in obj) writeBadgesCount++;
+                Promise.resolve().then(() => { if (cb) cb(); });
+            },
+            remove(keys, cb) {
+                const list = Array.isArray(keys) ? keys : [keys];
+                list.forEach(k => { delete store[k]; });
+                Promise.resolve().then(() => { if (cb) cb(); });
+            }
+        };
     }
+
+    const noopEvent = { addListener: () => {} };
+    const sandbox = {
+        chrome: {
+            runtime: {
+                id: 'test-ext-id',
+                lastError: null,
+                onInstalled: noopEvent,
+                onStartup: noopEvent,
+                onMessage: noopEvent,
+                setUninstallURL: () => {},
+                getURL: (p) => p
+            },
+            alarms: { create: () => {}, clear: () => {}, onAlarm: noopEvent },
+            notifications: { create: () => {} },
+            tabs: { query: (_q, cb) => cb && cb([]), sendMessage: () => Promise.resolve() },
+            storage: {
+                local: makeStorageArea(localStore, false),
+                sync: makeStorageArea(syncStore, true)
+            }
+        },
+        TextEncoder,
+        URL,
+        URLSearchParams,
+        Promise,
+        Set,
+        Map,
+        Array,
+        Object,
+        Date,
+        JSON,
+        Number,
+        String,
+        Boolean,
+        Math,
+        Error,
+        setTimeout,
+        clearTimeout,
+        console,
+        fetch: () => Promise.resolve({ ok: true, text: async () => '' })
+    };
+    sandbox.self = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(readRootFile('src/background/background.js'), sandbox);
+
+    const diffAsync = (marksData, semId, semName, studentId) => new Promise((resolve) => {
+        sandbox._robustDiffAndSave(marksData, semId, semName, studentId, (changed, allUpdates, hasRealChanges) => {
+            resolve({ changed, allUpdates, hasRealChanges });
+        });
+    });
+
+    return {
+        sandbox,
+        localStore,
+        syncStore,
+        getWriteBadgesCount: () => writeBadgesCount,
+        diffAsync
+    };
 }
 
-console.log(`\nSummary: ${passed}/${suites.length} passed, ${failed} failed.`);
-if (failed > 0) process.exit(1);
+function makeCourse(courseName, items) {
+    return [{ courseName, categories: [{ name: 'Quiz', items }] }];
+}
+
+suite('Diff', '1. v3 -> v4 upgrade persists migrated badges even when marks are unchanged', async () => {
+    const now = Date.now();
+    const marks = makeCourse('CS2001-Data Structures', [{ label: '1', obtained: 9, total: 10 }]);
+    const h = createBgSandbox({
+        ff_schema_version: 3,
+        'ff_snap_20263__CS2001-Data Structures': { 'Quiz||1': '9|10' },
+        ff_badge_timestamps: {
+            '20263::CS2001-Data Structures||Quiz||1': { type: 'NEW', timestamp: now, semName: 'Fall 2026' }
+        }
+    });
+
+    const r1 = await h.diffAsync(marks, '20263', 'Fall 2026', 'k250557@nu.edu.pk');
+    assert.strictEqual(h.getWriteBadgesCount(), 1, 'Migrated v3 badges must trigger writeBadges()');
+    assert.strictEqual(h.localStore.ff_schema_version, 4);
+    assert.ok(h.localStore.ff_badge_timestamps['k250557@nu.edu.pk::20263::CS2001-Data Structures||Quiz||1'], 'Scoped badge must be persisted in local');
+    assert.ok(h.syncStore.ff_badge_timestamps['k250557@nu.edu.pk::20263::CS2001-Data Structures||Quiz||1'], 'Scoped badge must be persisted in sync');
+    assert.strictEqual(r1.allUpdates.length, 1);
+
+    // Reload / second visit must still show the badge
+    const r2 = await h.diffAsync(marks, '20263', 'Fall 2026', 'k250557@nu.edu.pk');
+    assert.strictEqual(r2.allUpdates.length, 1);
+    assert.ok(r2.changed.has('CS2001-Data Structures||Quiz||1|NEW'));
+});
+
+suite('Diff', '2. Self-heals already-upgraded v3.0.0 storage with stranded unscoped v3 badges', async () => {
+    const now = Date.now();
+    const marks = makeCourse('CS2001-Data Structures', [{ label: '1', obtained: 9, total: 10 }]);
+    const h = createBgSandbox({
+        ff_schema_version: 4,
+        ff_active_student_id: 'k250557@nu.edu.pk',
+        'ff_snap_k250557@nu.edu.pk__20263__CS2001-Data Structures': { 'Quiz||1': '9|10' },
+        ff_badge_timestamps: {
+            '20263::CS2001-Data Structures||Quiz||1': { type: 'NEW', timestamp: now, semName: 'Fall 2026' }
+        }
+    });
+
+    const r = await h.diffAsync(marks, '20263', 'Fall 2026', 'k250557@nu.edu.pk');
+    assert.strictEqual(h.getWriteBadgesCount(), 1, 'Self-healed badges must persist');
+    assert.strictEqual(r.allUpdates.length, 1);
+    assert.ok(r.changed.has('CS2001-Data Structures||Quiz||1|NEW'));
+    assert.strictEqual(h.localStore.ff_badge_timestamps['20263::CS2001-Data Structures||Quiz||1'], undefined);
+});
+
+suite('Diff', '3. Adopts default-scope snapshots when real studentId resolves (no silent isFirstRun)', async () => {
+    const h = createBgSandbox({
+        ff_schema_version: 4,
+        'ff_snap_default__20263__CS2001-Data Structures': { 'Quiz||1': '8|10' },
+        ff_badge_timestamps: {}
+    });
+
+    const newMarks = makeCourse('CS2001-Data Structures', [
+        { label: '1', obtained: 8, total: 10 },
+        { label: '2', obtained: 10, total: 10 }
+    ]);
+    const r = await h.diffAsync(newMarks, '20263', 'Fall 2026', 'k250557@nu.edu.pk');
+    assert.strictEqual(r.hasRealChanges, true, 'New mark must be detected after adopting default scope');
+    assert.ok(r.changed.has('CS2001-Data Structures||Quiz||2|NEW'));
+    assert.strictEqual(r.allUpdates.length, 1);
+    assert.strictEqual(h.localStore['ff_snap_default__20263__CS2001-Data Structures'], undefined, 'Old default snapshot must be removed');
+    assert.ok(h.localStore['ff_snap_k250557@nu.edu.pk__20263__CS2001-Data Structures'], 'Adopted snapshot must live under email scope');
+});
+
+suite('Diff', '4. Roll-number (25K-0557) <-> email (k250557@nu.edu.pk) alias adoption triggers UPD', async () => {
+    const h = createBgSandbox({
+        ff_schema_version: 4,
+        ff_active_student_id: '25K-0557',
+        'ff_snap_25K-0557__20263__CS2001-Data Structures': { 'Quiz||1': '7|10' },
+        ff_badge_timestamps: {}
+    });
+
+    const updatedMarks = makeCourse('CS2001-Data Structures', [{ label: '1', obtained: 9, total: 10 }]);
+    const r = await h.diffAsync(updatedMarks, '20263', 'Fall 2026', 'k250557@nu.edu.pk');
+    assert.strictEqual(r.hasRealChanges, true);
+    assert.ok(r.changed.has('CS2001-Data Structures||Quiz||1|UPDATED'));
+    assert.strictEqual(h.localStore['ff_snap_25K-0557__20263__CS2001-Data Structures'], undefined);
+});
+
+suite('Diff', '5. Empty marksData=[] preserves existing snapshots and active badges', async () => {
+    const now = Date.now();
+    const h = createBgSandbox({
+        ff_schema_version: 4,
+        ff_active_student_id: 'k250557@nu.edu.pk',
+        'ff_snap_k250557@nu.edu.pk__20263__CS2001-Data Structures': { 'Quiz||1': '8|10' },
+        ff_badge_timestamps: {
+            'k250557@nu.edu.pk::20263::CS2001-Data Structures||Quiz||1': { type: 'NEW', timestamp: now, semName: 'Fall 2026' }
+        }
+    });
+
+    const emptyRes = await h.diffAsync([], '20263', 'Fall 2026', 'k250557@nu.edu.pk');
+    assert.strictEqual(emptyRes.allUpdates.length, 1, 'Existing badge must survive empty parse');
+    assert.ok(h.localStore['ff_snap_k250557@nu.edu.pk__20263__CS2001-Data Structures'], 'Existing snapshot must survive empty parse');
+
+    // Subsequent valid parse with a new Quiz 2 must still diff against preserved Quiz 1 snapshot
+    const r2 = await h.diffAsync(
+        makeCourse('CS2001-Data Structures', [
+            { label: '1', obtained: 8, total: 10 },
+            { label: '2', obtained: 9, total: 10 }
+        ]),
+        '20263',
+        'Fall 2026',
+        'k250557@nu.edu.pk'
+    );
+    assert.ok(r2.changed.has('CS2001-Data Structures||Quiz||2|NEW'));
+});
+
+suite('Diff', '6. _readStorage preserves fuller local badges on equal timestamps and adopts newer sync', async () => {
+    const t1 = 10000;
+    const h = createBgSandbox(
+        {
+            ff_badge_timestamps: { 'a': { timestamp: t1 }, 'b': { timestamp: t1 } },
+            ff_badge_timestamps_updated_at: t1
+        },
+        {
+            ff_badge_timestamps: { 'a': { timestamp: t1 } },
+            ff_badge_timestamps_updated_at: t1
+        }
+    );
+
+    const equalRes = await new Promise(resolve => h.sandbox._readStorage(resolve));
+    assert.strictEqual(Object.keys(equalRes.ff_badge_timestamps).length, 2, 'Equal timestamps must keep local copy');
+
+    h.syncStore.ff_badge_timestamps_updated_at = t1 + 5000;
+    h.syncStore.ff_badge_timestamps = { 'c': { timestamp: t1 + 5000 } };
+    const newerRes = await new Promise(resolve => h.sandbox._readStorage(resolve));
+    assert.deepStrictEqual(Object.keys(newerRes.ff_badge_timestamps), ['c'], 'Strictly newer sync must be adopted');
+});
+
+suite('Identity', '7. content.js & offscreen.js extractStudentIdFromDoc agree across Home, Marks & partial HTML', () => {
+    const contentJs = readRootFile('src/content/content.js');
+    const cStart = contentJs.indexOf('function extractStudentIdFromDoc(doc)');
+    const cEnd = contentJs.indexOf('function getCurrentStudentId()');
+    const offJs = readRootFile('src/offscreen/offscreen.js');
+    const oStart = offJs.indexOf('function extractStudentIdFromDoc(doc)');
+    const oEnd = offJs.indexOf('chrome.runtime.onMessage.addListener');
+
+    assert.ok(cStart > 0 && cEnd > cStart && oStart > 0 && oEnd > oStart);
+    const cSandbox = {};
+    const oSandbox = {};
+    vm.createContext(cSandbox);
+    vm.createContext(oSandbox);
+    vm.runInContext(contentJs.slice(cStart, cEnd), cSandbox);
+    vm.runInContext(offJs.slice(oStart, oEnd), oSandbox);
+
+    const makeMockDoc = (map) => ({
+        querySelector: (sel) => {
+            for (const part of sel.split(',').map(s => s.trim())) {
+                if (part in map) return map[part];
+            }
+            return null;
+        }
+    });
+
+    const homeDoc = makeMockDoc({
+        '.m-topbar__user-profile': { textContent: '25K-0557 Hello Mr, Muhammad Shayan Asim' },
+        '.m-card-user__email': { textContent: '  K250557@nu.edu.pk  ' },
+        '.m-topbar__username': { textContent: 'Hello Mr, Muhammad Shayan Asim' }
+    });
+    const marksDoc = makeMockDoc({
+        '.m-topbar__user-profile': { textContent: 'Hello Mr, Muhammad Shayan Asim' },
+        '.m-card-user__email': { textContent: 'k250557@nu.edu.pk' },
+        '.m-topbar__username': { textContent: 'Hello Mr, Muhammad Shayan Asim' }
+    });
+    const nameOnlyDoc = makeMockDoc({
+        '.m-topbar__username': { textContent: 'Hello Mr, Muhammad Shayan Asim' }
+    });
+    const partialPostDoc = makeMockDoc({});
+
+    assert.strictEqual(cSandbox.extractStudentIdFromDoc(homeDoc), 'k250557@nu.edu.pk');
+    assert.strictEqual(oSandbox.extractStudentIdFromDoc(homeDoc), 'k250557@nu.edu.pk');
+    assert.strictEqual(cSandbox.extractStudentIdFromDoc(marksDoc), 'k250557@nu.edu.pk');
+    assert.strictEqual(oSandbox.extractStudentIdFromDoc(marksDoc), 'k250557@nu.edu.pk');
+    assert.strictEqual(cSandbox.extractStudentIdFromDoc(nameOnlyDoc), 'mr_muhammad_shayan_asim');
+    assert.strictEqual(oSandbox.extractStudentIdFromDoc(nameOnlyDoc), 'mr_muhammad_shayan_asim');
+    assert.strictEqual(cSandbox.extractStudentIdFromDoc(partialPostDoc), null);
+    assert.strictEqual(oSandbox.extractStudentIdFromDoc(partialPostDoc), null);
+});
+
+suite('Diff', '8. Multi-student isolation: Student B never adopts or sees Student A data', async () => {
+    const now = Date.now();
+    const marks = makeCourse('CS2001-Data Structures', [{ label: '1', obtained: 9, total: 10 }]);
+    const h = createBgSandbox({
+        ff_schema_version: 4,
+        ff_active_student_id: 'k250557@nu.edu.pk',
+        'ff_snap_k250557@nu.edu.pk__20263__CS2001-Data Structures': { 'Quiz||1': '9|10' },
+        ff_badge_timestamps: {
+            'k250557@nu.edu.pk::20263::CS2001-Data Structures||Quiz||1': { type: 'NEW', timestamp: now, semName: 'Fall 2026' },
+            '20263::CS2001-Data Structures||Quiz||2': { type: 'NEW', timestamp: now, semName: 'Fall 2026' }
+        }
+    });
+
+    const rB = await h.diffAsync(marks, '20263', 'Fall 2026', 'k250999@nu.edu.pk');
+    assert.strictEqual(rB.allUpdates.length, 0, 'Student B must not see Student A badges or adopt Student A unscoped keys');
+    assert.strictEqual(rB.hasRealChanges, false, 'Student B first visit must treat Quiz 1 as baseline');
+    assert.ok(h.localStore['ff_snap_k250557@nu.edu.pk__20263__CS2001-Data Structures'], 'Student A snapshot must stay intact');
+    assert.ok(h.localStore['ff_snap_k250999@nu.edu.pk__20263__CS2001-Data Structures'], 'Student B gets isolated snapshot');
+});
+
+suite('UI', 'Slim single-line Marks item rows use proportional fr tracks and 370px container fallback', () => {
+    const css = readRootFile('src/content/styles.css');
+    const contentJs = readRootFile('src/content/content.js');
+
+    const rowStart = css.indexOf('.ff-item-row {');
+    const containerStart = css.indexOf('@container ff-card (max-width: 370px)');
+    assert.ok(rowStart > 0 && containerStart > rowStart, 'Expected .ff-item-row and 370px @container ff-card rule in styles.css');
+
+    const desktopRowCss = css.slice(rowStart, containerStart);
+    assert.ok(
+        desktopRowCss.includes('minmax(0, 1.35fr) minmax(44px, 0.55fr) minmax(58px, 0.8fr) minmax(54px, 0.75fr) minmax(98px, 1.15fr)'),
+        'Desktop .ff-item-row must use proportional fr tracks'
+    );
+    assert.ok(!/\bauto\b/.test(desktopRowCss), 'Desktop .ff-item-row must not use auto tracks that zig-zag columns');
+    assert.ok(!css.includes('@container ff-card (max-width: 440px)'), 'Old 440px 2-line laptop trigger must be removed');
+    assert.ok(
+        css.includes('.ff-item-label-text') && css.includes('text-overflow: ellipsis'),
+        'styles.css must define .ff-item-label-text with ellipsis truncation'
+    );
+    assert.ok(
+        contentJs.includes('<span class="ff-item-label-text"'),
+        'content.js must render .ff-item-label-text span inside Marks item rows'
+    );
+});
+
+// ── Runner ───────────────────────────────────────────────────────────────
+(async () => {
+    let passed = 0;
+    let failed = 0;
+    for (const s of suites) {
+        try {
+            await s.fn();
+            passed++;
+            console.log(`PASS [${s.group}] ${s.name}`);
+        } catch (err) {
+            failed++;
+            console.error(`FAIL [${s.group}] ${s.name}`);
+            console.error('  ', err && err.message ? err.message : err);
+        }
+    }
+
+    console.log(`\nSummary: ${passed}/${suites.length} passed, ${failed} failed.`);
+    if (failed > 0) process.exit(1);
+})();

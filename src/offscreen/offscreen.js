@@ -11,19 +11,14 @@ function stripInlineHandlers(html) {
 function extractStudentIdFromDoc(doc) {
     try {
         if (!doc || typeof doc.querySelector !== 'function') return null;
-        const containers = doc.querySelectorAll('.m-topbar__user-profile, #m_header_topbar, .m-card-user');
-        for (const el of containers) {
-            const rollMatch = (el.textContent || '').match(/\b(\d{2}[A-Z]-\d{4})\b/i);
-            if (rollMatch) return rollMatch[1].toUpperCase();
-        }
-        const emailEl = doc.querySelector('.m-card-user__email');
+        const emailEl = doc.querySelector('#m_header_topbar .m-card-user__email, .m-topbar__user-profile .m-card-user__email, .m-card-user__email');
         if (emailEl) {
-            const email = emailEl.textContent.trim().toLowerCase();
+            const email = (emailEl.textContent || '').trim().toLowerCase();
             if (email && email.includes('@')) return email;
         }
-        const nameEl = doc.querySelector('.m-topbar__username, .m-topbar .username');
+        const nameEl = doc.querySelector('#m_header_topbar .m-topbar__username, .m-topbar__username, .m-topbar .username');
         if (nameEl) {
-            const cleaned = nameEl.textContent
+            const cleaned = (nameEl.textContent || '')
                 .replace(/^(hello|hi|welcome)[,:\s]+/i, '')
                 .replace(/\s+/g, ' ')
                 .trim()

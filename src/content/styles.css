@@ -609,12 +609,12 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
 }
 .ff-item-row {
     display: grid;
-    grid-template-columns: minmax(115px, 1.45fr) minmax(52px, 0.55fr) minmax(72px, 0.85fr) minmax(66px, 0.85fr) minmax(112px, 1.2fr);
+    grid-template-columns: minmax(0, 1.35fr) minmax(44px, 0.55fr) minmax(58px, 0.8fr) minmax(54px, 0.75fr) minmax(98px, 1.15fr);
     align-items: center;
-    column-gap: clamp(10px, 2cqi, 22px);
+    column-gap: clamp(6px, 1.6cqi, 16px);
     row-gap: 4px;
     min-width: 0;
-    padding: 5px 8px;
+    padding: 5px 6px;
     border-left: 3px solid transparent;
     border-radius: 6px;
     transition: background 0.15s;
@@ -623,6 +623,19 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
     display: flex;
     align-items: center;
     min-width: 0;
+    overflow: hidden;
+}
+.ff-item-label-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.ff-item-label-cell .ff-warn-icon,
+.ff-item-label-cell .ff-badge-new,
+.ff-item-label-cell .ff-badge-upd,
+.ff-item-label-cell .ff-badge-dropped {
+    flex-shrink: 0;
 }
 .ff-item-weightage-cell {
     justify-self: center;
@@ -642,7 +655,7 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
     justify-self: end;
     text-align: right;
 }
-@container ff-card (max-width: 440px) {
+@container ff-card (max-width: 370px) {
     .ff-item-row {
         grid-template-columns: auto 1fr auto;
         column-gap: 10px;
@@ -651,6 +664,9 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
     .ff-item-label-cell {
         grid-column: 1 / 3;
         grid-row: 1;
+    }
+    .ff-item-label-text {
+        white-space: normal;
     }
     .ff-item-val-cell {
         grid-column: 3;

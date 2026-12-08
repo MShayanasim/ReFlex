@@ -4,6 +4,27 @@ All notable changes, features, optimizations, UI/UX refinements, and security/re
 
 ---
 
+## [3.0.1] — 2026-12-08
+
+Patch release fixing Marks update badge persistence, cross-page student scoping consistency, and storage sync edge cases discovered after the v3.0.0 rollout.
+
+### 🐛 Fixes
+
+- **Slim Single-Line Marks Item Rows (`src/content/styles.css`, `src/content/content.js`):**
+  - Tightened `.ff-item-row` proportional `fr` column tracks and padding and lowered the 2-line `@container ff-card` fallback from `440px` to `370px`, keeping quiz/assignment/sessional rows on one slim, vertically aligned line on standard laptops without zig-zagging or right-edge cramping.
+  - Added single-line ellipsis truncation with hover tooltips on `.ff-item-label-text` for unusually long assessment titles.
+- **Marks Update Badges & `v3 → v4` Migration (`src/background/background.js`):**
+  - Fixed `v3 → v4` migration overwriting `allStored.ff_badge_timestamps` before snapshotting `prevBadgesJson`, which prevented migrated `NEW`/`UPD` badges from persisting when no brand-new mark arrived on the same run.
+  - Added automatic self-healing for users already on `v3.0.0` (`ff_schema_version: 4`): adopts stranded 1-colon unscoped badges, `default` scope snapshots/badges, and roll-number↔email aliases (`25K-XXXX` ↔ `k25XXXX@nu.edu.pk`) instead of silently treating subsequent visits as `isFirstRun`.
+  - Fixed `chrome.storage.sync` tie-breaking (`syncUpdatedAt > localUpdatedAt` instead of `>=`), preserved badges during pre-v3 sync migration, hardened `processMarkAsRead()` key matching, and prevented empty semester parses (`marksData = []`) from wiping existing snapshots or active badges.
+- **Unified Cross-Page Student Identity (`src/content/content.js`, `src/offscreen/offscreen.js`):**
+  - Standardized `extractStudentIdFromDoc()` identically across content and offscreen parsers on the shared Metronic topbar (`.m-card-user__email` / `.m-topbar__username`), eliminating cross-page scope splits between Home, Marks, Transcript, Attendance, and background sync.
+  - Updated Credit/NC caches and GPA Planner state loaders to adopt matching roll↔email aliases and `default` entries seamlessly.
+- **Verification (`tests/run.js`):**
+  - Expanded automated regression suite with `async` test support and 9 new end-to-end tests covering Marks migration, badge persistence, alias adoption, sync tie-breaking, empty parses, multi-student isolation, and slim Marks row alignment (**49 checks**).
+
+---
+
 ## [3.0.0] — 2026-12-07
 
 Major release upgrading performance, bundle size, academic accuracy, visual polish, accessibility, multi-user safety, and backend resilience across the entire extension.

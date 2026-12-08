@@ -296,17 +296,19 @@ function processMarkAsRead(uiKeys, queueStrings, semesterId, studentId = null) {
                 let changed = false;
                 
                 uiKeys.forEach(key => {
-                    const scopedKey = `${badgeSemPrefix}${key}`;
-                    const legacyKey = `${legacySemPrefix}${key}`;
-                    if (badges[key]) {
-                        delete badges[key];
-                        changed = true;
-                    } else if (badges[scopedKey]) {
-                        delete badges[scopedKey];
-                        changed = true;
-                    } else if (badges[legacyKey]) {
-                        delete badges[legacyKey];
-                        changed = true;
+                    const candidates = [
+                        key,
+                        `${studentScope}::${key}`,
+                        `${badgeSemPrefix}${key}`,
+                        `default::${key}`,
+                        `default::${semesterId}::${key}`,
+                        `${legacySemPrefix}${key}`
+                    ];
+                    for (const candidate of candidates) {
+                        if (badges[candidate]) {
+                            delete badges[candidate];
+                            changed = true;
+                        }
                     }
                 });
 
@@ -770,6 +772,26 @@ function normalizeStudentScope(raw) {
     return cleaned && cleaned !== 'default' ? cleaned : null;
 }
 
+function extractFastRollCanonical(raw) {
+    if (!raw || typeof raw !== 'string') return null;
+    const s = raw.trim().toLowerCase();
+    let m = s.match(/^(\d{2})([a-z])-?(\d{4})$/);
+    if (m) return `${m[2]}${m[1]}${m[3]}`;
+    m = s.match(/^([a-z])(\d{2})(\d{4})@/);
+    if (m) return `${m[1]}${m[2]}${m[3]}`;
+    return null;
+}
+
+function isSameStudentAlias(scopeA, scopeB) {
+    const a = normalizeStudentScope(scopeA);
+    const b = normalizeStudentScope(scopeB);
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const ca = extractFastRollCanonical(a);
+    const cb = extractFastRollCanonical(b);
+    return Boolean(ca && cb && ca === cb);
+}
+
 function buildSnapshotKey(courseName, catName, itemLabel) {
     return `${catName}||${itemLabel}`;
 }
@@ -783,7 +805,13 @@ function _readStorage(callback) {
                 const merged = { ...localStored };
                 const syncUpdatedAt = Number(syncStored.ff_badge_timestamps_updated_at) || 0;
                 const localUpdatedAt = Number(localStored.ff_badge_timestamps_updated_at) || 0;
-                if (syncStored.ff_badge_timestamps && syncUpdatedAt >= localUpdatedAt) {
+                const hasLocalBadges = Boolean(
+                    localStored.ff_badge_timestamps && Object.keys(localStored.ff_badge_timestamps).length > 0
+                );
+                if (
+                    syncStored.ff_badge_timestamps &&
+                    (syncUpdatedAt > localUpdatedAt || (!hasLocalBadges && syncUpdatedAt === localUpdatedAt))
+                ) {
                     merged.ff_badge_timestamps = syncStored.ff_badge_timestamps;
                 }
                 callback(merged);
@@ -810,17 +838,21 @@ function _migrateSnapsFromSync(localStored, onDone) {
             }
             
             const keysToRemove = [...snapKeys];
-            if (syncStored.ff_badge_timestamps) keysToRemove.push('ff_badge_timestamps');
             
             const toLocal = {};
             snapKeys.forEach(k => { if (!(k in localStored)) toLocal[k] = syncStored[k]; });
+            const hasLocalBadges = Boolean(
+                localStored.ff_badge_timestamps && Object.keys(localStored.ff_badge_timestamps).length > 0
+            );
+            if (syncStored.ff_badge_timestamps && !hasLocalBadges) {
+                toLocal.ff_badge_timestamps = syncStored.ff_badge_timestamps;
+            }
             
             chrome.storage.sync.remove(keysToRemove, () => { if (chrome.runtime.lastError) {} });
             
             const merged = { ...localStored };
             Object.assign(merged, toLocal);
             merged.ff_sync_migrated_v3 = true;
-            delete merged.ff_badge_timestamps;
             
             chrome.storage.local.set({ ...toLocal, ff_sync_migrated_v3: true }, () => { if (chrome.runtime.lastError) {} });
             onDone(merged);
@@ -896,6 +928,9 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, studentId, call
                 localWrites.ff_active_student_id = explicitStudent;
             }
 
+            // Capture persisted badge state BEFORE any migration or self-healing mutates it
+            const rawPrevBadgesJson = JSON.stringify(allStored.ff_badge_timestamps || {});
+
             if (allStored.ff_schema_version === 3) {
                 // v3 -> v4 migration: adopt un-scoped snapshots & badges under studentScope instead of wiping
                 const migratedSnaps = {};
@@ -936,23 +971,76 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, studentId, call
                 allStored = {};
             }
 
+            // Self-heal already-upgraded v3.0.0 storage: adopt stranded unscoped badges, 'default' scope, and roll<->email aliases
+            const canAdoptUnscopedOrDefault =
+                !existingActive ||
+                existingActive === studentScope ||
+                isSameStudentAlias(existingActive, studentScope);
+
+            const adoptScopeIntoTarget = (srcScope) => {
+                if (!srcScope || srcScope === studentScope) return;
+                const srcSnapPrefix = `${SNAP_PREFIX}${srcScope}__`;
+                const targetSnapPrefix = `${SNAP_PREFIX}${studentScope}__`;
+                Object.keys(allStored).forEach(k => {
+                    if (!k.startsWith(srcSnapPrefix)) return;
+                    const suffix = k.slice(srcSnapPrefix.length);
+                    const newKey = `${targetSnapPrefix}${suffix}`;
+                    if (!(newKey in allStored)) {
+                        allStored[newKey] = allStored[k];
+                        localWrites[newKey] = allStored[k];
+                    }
+                    keysToRemove.push(k);
+                    delete allStored[k];
+                });
+
+                const curBadges = allStored.ff_badge_timestamps || {};
+                const srcBadgePrefix = `${srcScope}::`;
+                const nextBadges = {};
+                Object.entries(curBadges).forEach(([k, v]) => {
+                    if (k.startsWith(srcBadgePrefix)) {
+                        const newKey = `${studentScope}::${k.slice(srcBadgePrefix.length)}`;
+                        const existingTarget = curBadges[newKey] || nextBadges[newKey];
+                        if (!existingTarget || ((v && v.timestamp) || 0) > ((existingTarget && existingTarget.timestamp) || 0)) {
+                            nextBadges[newKey] = v;
+                        }
+                    } else if (!(k in nextBadges)) {
+                        nextBadges[k] = v;
+                    }
+                });
+                allStored.ff_badge_timestamps = nextBadges;
+            };
+
+            if (studentScope !== 'default') {
+                if (canAdoptUnscopedOrDefault) {
+                    adoptScopeIntoTarget('default');
+                }
+                if (existingActive && existingActive !== studentScope && isSameStudentAlias(existingActive, studentScope)) {
+                    adoptScopeIntoTarget(existingActive);
+                }
+            }
+
+            if (canAdoptUnscopedOrDefault && allStored.ff_badge_timestamps) {
+                const healedBadges = {};
+                Object.entries(allStored.ff_badge_timestamps).forEach(([k, v]) => {
+                    const colonCount = (k.match(/::/g) || []).length;
+                    if (colonCount === 1) {
+                        const scopedKey = `${studentScope}::${k}`;
+                        if (!(scopedKey in allStored.ff_badge_timestamps) && !(scopedKey in healedBadges)) {
+                            healedBadges[scopedKey] = v;
+                        }
+                    } else {
+                        healedBadges[k] = v;
+                    }
+                });
+                allStored.ff_badge_timestamps = healedBadges;
+            }
+
             // Student & semester scoped prefix: ff_snap_{studentScope}__{semId}__{courseName}
             const semPrefix = `${SNAP_PREFIX}${studentScope}__${semesterId}__`;
-
+            const isEmptyMarks = !Array.isArray(marksData) || marksData.length === 0;
             const hasExistingSnaps = Object.keys(allStored).some(k => k.startsWith(semPrefix));
-            const isFirstRun = !hasExistingSnaps;
+            const isFirstRun = isEmptyMarks ? false : !hasExistingSnaps;
 
-            // Only manage keys within THIS student & semester
-            const activeKeys = new Set(marksData.map(c => semPrefix + c.courseName));
-            Object.keys(allStored).forEach(k => {
-                if (k.startsWith(semPrefix) && !activeKeys.has(k)) {
-                    keysToRemove.push(k);
-                }
-            });
-
-            const prevBadgesJson = allStored.ff_badge_timestamps
-                ? JSON.stringify(allStored.ff_badge_timestamps)
-                : '{}';
             const badgeTimestamps = { ...(allStored.ff_badge_timestamps || {}) };
             const now = Date.now();
 
@@ -960,62 +1048,80 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, studentId, call
             const studentBadgePrefix = `${studentScope}::`;
             const badgeSemPrefix = `${studentBadgePrefix}${semesterId}::`;
 
-            marksData.forEach(course => {
-                const storeKey  = semPrefix + course.courseName;
-                const oldCourse = allStored[storeKey] || {};
-                const newCourse = {};
+            if (!isEmptyMarks) {
+                // Only manage keys within THIS student & semester
+                const activeKeys = new Set(marksData.map(c => semPrefix + c.courseName));
+                Object.keys(allStored).forEach(k => {
+                    if (k.startsWith(semPrefix) && !activeKeys.has(k)) {
+                        keysToRemove.push(k);
+                    }
+                });
 
-                course.categories.forEach(cat => {
-                    cat.items.forEach(item => {
-                        const snapKey = buildSnapshotKey(course.courseName, cat.name, item.label);
-                        const val     = `${item.obtained}|${item.total}`;
-                        newCourse[snapKey] = val;
+                marksData.forEach(course => {
+                    const storeKey  = semPrefix + course.courseName;
+                    const oldCourse = allStored[storeKey] || {};
+                    const newCourse = {};
 
-                        if (isFirstRun) return;
+                    course.categories.forEach(cat => {
+                        cat.items.forEach(item => {
+                            const snapKey = buildSnapshotKey(course.courseName, cat.name, item.label);
+                            const val     = `${item.obtained}|${item.total}`;
+                            newCourse[snapKey] = val;
 
-                        const uiKey = `${badgeSemPrefix}${course.courseName}||${cat.name}||${item.label}`;
-                        
-                        if (!(snapKey in oldCourse)) {
-                            // Only trigger a NEW badge/email if the item actually has grades.
-                            if (item.obtained !== null) {
-                                badgeTimestamps[uiKey] = { type: 'NEW', timestamp: now, semName: semesterName || semesterId };
-                            }
-                        } else {
-                            let oldValStr = oldCourse[snapKey];
-                            let [oldObtained, oldTotal] = oldValStr.split('|');
-                            if (oldTotal === 'undefined') oldTotal = String(item.total);
-                            const normalizedOldVal = `${oldObtained}|${oldTotal}`;
+                            if (isFirstRun) return;
 
-                            if (normalizedOldVal !== val) {
-                                if (oldObtained === 'null' && item.obtained !== null) {
+                            const uiKey = `${badgeSemPrefix}${course.courseName}||${cat.name}||${item.label}`;
+                            
+                            if (!(snapKey in oldCourse)) {
+                                // Only trigger a NEW badge/email if the item actually has grades.
+                                if (item.obtained !== null) {
                                     badgeTimestamps[uiKey] = { type: 'NEW', timestamp: now, semName: semesterName || semesterId };
-                                } else {
-                                    badgeTimestamps[uiKey] = { type: 'UPDATED', timestamp: now, semName: semesterName || semesterId };
+                                }
+                            } else {
+                                let oldValStr = oldCourse[snapKey];
+                                let [oldObtained, oldTotal] = oldValStr.split('|');
+                                if (oldTotal === 'undefined') oldTotal = String(item.total);
+                                const normalizedOldVal = `${oldObtained}|${oldTotal}`;
+
+                                if (normalizedOldVal !== val) {
+                                    if (oldObtained === 'null' && item.obtained !== null) {
+                                        badgeTimestamps[uiKey] = { type: 'NEW', timestamp: now, semName: semesterName || semesterId };
+                                    } else {
+                                        badgeTimestamps[uiKey] = { type: 'UPDATED', timestamp: now, semName: semesterName || semesterId };
+                                    }
                                 }
                             }
-                        }
+                        });
+                    });
+                    localWrites[storeKey] = newCourse;
+                });
+
+                // Build valid keys for THIS student + semester only
+                const validUiKeys = new Set();
+                marksData.forEach(course => {
+                    course.categories.forEach(cat => {
+                        cat.items.forEach(item => {
+                            validUiKeys.add(`${badgeSemPrefix}${course.courseName}||${cat.name}||${item.label}`);
+                        });
                     });
                 });
-                localWrites[storeKey] = newCourse;
-            });
 
-            // Build valid keys for THIS student + semester only
-            const validUiKeys = new Set();
-            marksData.forEach(course => {
-                course.categories.forEach(cat => {
-                    cat.items.forEach(item => {
-                        validUiKeys.add(`${badgeSemPrefix}${course.courseName}||${cat.name}||${item.label}`);
-                    });
-                });
-            });
-
-            // Only prune badges belonging to THIS student & semester
-            for (const uiKey in badgeTimestamps) {
-                if (!uiKey.startsWith(badgeSemPrefix)) continue;
-                if (!validUiKeys.has(uiKey)) {
-                    delete badgeTimestamps[uiKey];
-                } else if (now - badgeTimestamps[uiKey].timestamp > BADGE_EXPIRY_MS) {
-                    delete badgeTimestamps[uiKey];
+                // Only prune badges belonging to THIS student & semester
+                for (const uiKey in badgeTimestamps) {
+                    if (!uiKey.startsWith(badgeSemPrefix)) continue;
+                    if (!validUiKeys.has(uiKey)) {
+                        delete badgeTimestamps[uiKey];
+                    } else if (now - badgeTimestamps[uiKey].timestamp > BADGE_EXPIRY_MS) {
+                        delete badgeTimestamps[uiKey];
+                    }
+                }
+            } else {
+                // Empty parse guard: never wipe existing snapshots or active badges on empty parse; only expire old badges
+                for (const uiKey in badgeTimestamps) {
+                    if (!uiKey.startsWith(badgeSemPrefix)) continue;
+                    if (now - badgeTimestamps[uiKey].timestamp > BADGE_EXPIRY_MS) {
+                        delete badgeTimestamps[uiKey];
+                    }
                 }
             }
 
@@ -1092,7 +1198,7 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, studentId, call
                 console.warn('ReFlex: Could not save snapshots.', err && err.message ? err.message : err);
             });
 
-            if (JSON.stringify(badgeTimestamps) !== prevBadgesJson) {
+            if (JSON.stringify(badgeTimestamps) !== rawPrevBadgesJson) {
                 await writeBadges(badgeTimestamps);
             }
             callback(changed, allUpdates, newUpdates.length > 0);

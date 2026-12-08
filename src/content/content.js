@@ -36,20 +36,15 @@
 
     function extractStudentIdFromDoc(doc) {
         try {
-            if (!doc || typeof doc.querySelectorAll !== 'function') return null;
-            const containers = doc.querySelectorAll('.m-topbar__user-profile, #m_header_topbar, .m-card-user');
-            for (const el of containers) {
-                const rollMatch = (el.textContent || '').match(/\b(\d{2}[A-Z]-\d{4})\b/i);
-                if (rollMatch) return rollMatch[1].toUpperCase();
-            }
-            const emailEl = doc.querySelector('.m-card-user__email');
+            if (!doc || typeof doc.querySelector !== 'function') return null;
+            const emailEl = doc.querySelector('#m_header_topbar .m-card-user__email, .m-topbar__user-profile .m-card-user__email, .m-card-user__email');
             if (emailEl) {
-                const email = emailEl.textContent.trim().toLowerCase();
+                const email = (emailEl.textContent || '').trim().toLowerCase();
                 if (email && email.includes('@')) return email;
             }
-            const nameEl = doc.querySelector('.m-topbar__username, .m-topbar .username');
+            const nameEl = doc.querySelector('#m_header_topbar .m-topbar__username, .m-topbar__username, .m-topbar .username');
             if (nameEl) {
-                const cleaned = nameEl.textContent
+                const cleaned = (nameEl.textContent || '')
                     .replace(/^(hello|hi|welcome)[,:\s]+/i, '')
                     .replace(/\s+/g, ' ')
                     .trim()
@@ -61,6 +56,26 @@
             }
         } catch (e) {}
         return null;
+    }
+
+    function extractFastRollCanonical(raw) {
+        if (!raw || typeof raw !== 'string') return null;
+        const s = raw.trim().toLowerCase();
+        let m = s.match(/^(\d{2})([a-z])-?(\d{4})$/);
+        if (m) return `${m[2]}${m[1]}${m[3]}`;
+        m = s.match(/^([a-z])(\d{2})(\d{4})@/);
+        if (m) return `${m[1]}${m[2]}${m[3]}`;
+        return null;
+    }
+
+    function isSameStudentAlias(scopeA, scopeB) {
+        const a = String(scopeA || '').trim();
+        const b = String(scopeB || '').trim();
+        if (!a || !b || a === 'default' || b === 'default') return false;
+        if (a === b) return true;
+        const ca = extractFastRollCanonical(a);
+        const cb = extractFastRollCanonical(b);
+        return Boolean(ca && cb && ca === cb);
     }
 
     function getCurrentStudentId() {
@@ -1383,8 +1398,23 @@ function loadCreditAndNcCaches() {
                 const allCaches = (res && res.ff_student_caches && typeof res.ff_student_caches === 'object')
                     ? res.ff_student_caches
                     : {};
+                const activeHint = (res && res.ff_active_student_id) || null;
+                const isAliasMatch = Boolean(activeHint && isSameStudentAlias(activeHint, sid));
+                const canAdoptLegacy = !activeHint || activeHint === sid || isAliasMatch;
                 let scoped = allCaches[sid];
-                const canAdoptLegacy = !res?.ff_active_student_id || res.ff_active_student_id === sid;
+                if (!scoped && sid !== 'default') {
+                    if (isAliasMatch && allCaches[activeHint]) {
+                        scoped = allCaches[activeHint];
+                    } else if (!activeHint && allCaches['default']) {
+                        scoped = allCaches['default'];
+                    }
+                    if (scoped) {
+                        allCaches[sid] = scoped;
+                        if (isAliasMatch && activeHint !== sid) delete allCaches[activeHint];
+                        if (!activeHint && allCaches['default']) delete allCaches['default'];
+                        chrome.storage.local.set({ ff_student_caches: allCaches, ff_active_student_id: sid });
+                    }
+                }
                 if (!scoped && canAdoptLegacy && (res?.ff_credit_cache || res?.ff_nc_cache || res?.ff_cgpa_baseline)) {
                     scoped = {
                         creditCache: res.ff_credit_cache || {},
@@ -2817,7 +2847,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                 row.innerHTML = `
                     <span class="ff-item-label ff-item-label-cell">
                         ${isItemBelow ? '<i class="ff-warn-icon">!</i>' : ''}
-                        ${badge}${esc(itemName)}
+                        ${badge}<span class="ff-item-label-text" title="${esc(itemName)}">${esc(itemName)}</span>
                     </span>
                     <span class="ff-item-weightage ff-item-weightage-cell" title="${esc(wtTitle)}">${esc(String(item.weight))}%</span>
                     <span class="ff-item-val ff-item-val-cell">${esc(String(obtainedStr))} / ${esc(String(item.total))}</span>
@@ -4272,8 +4302,13 @@ window.ffToggleGpaPlanner = function(marksData) {
         const allCaches = (res && res.ff_student_caches && typeof res.ff_student_caches === 'object')
             ? res.ff_student_caches
             : {};
-        const scopedCaches = allCaches[sid] || null;
-        const canAdoptLegacy = !res?.ff_active_student_id || res.ff_active_student_id === sid;
+        const activeHint = (res && res.ff_active_student_id) || null;
+        const isAliasMatch = Boolean(activeHint && isSameStudentAlias(activeHint, sid));
+        const canAdoptLegacy = !activeHint || activeHint === sid || isAliasMatch;
+        const scopedCaches = allCaches[sid]
+            || (isAliasMatch ? allCaches[activeHint] : null)
+            || (!activeHint ? allCaches['default'] : null)
+            || null;
 
         const baseCredits = scopedCaches?.creditCache || (canAdoptLegacy ? (res.ff_credit_cache || {}) : {});
         const baseNc = scopedCaches?.ncCache || (canAdoptLegacy ? (res.ff_nc_cache || {}) : {});
@@ -4293,7 +4328,9 @@ window.ffToggleGpaPlanner = function(marksData) {
         const stateMap = (res && res.ff_gpa_planner_state && typeof res.ff_gpa_planner_state === 'object')
             ? res.ff_gpa_planner_state
             : {};
-        const semState = stateMap[_gpaPlannerKey];
+        const semState = stateMap[_gpaPlannerKey]
+            || (isAliasMatch ? stateMap[`${activeHint}::${semId}`] : null)
+            || (!activeHint ? stateMap[`default::${semId}`] : null);
         if (semState && typeof semState === 'object') {
             _gpaSelections = { ...(semState.selections || {}) };
             _gpaUnlocked = { ...(semState.unlocked || {}) };
