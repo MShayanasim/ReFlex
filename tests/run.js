@@ -625,6 +625,48 @@ suite('Marks', '19. Best-of-N with missed item (obtained=null, avg present) & la
     approxEqual(statsC.totalObtained, (1 + 1 + 0.9) * (10 / 3), 1e-9, 'Case C totalObtained');
 });
 
+suite('Marks', '20. Course-level >99.9 weight snap completes Grand Total without hiding >=0.1 ungraded', () => {
+    const course9994 = {
+        courseName: 'CS1020A',
+        categories: [{
+            name: 'Final',
+            items: [{ label: '1', weight: 99.94, obtained: 10, total: 10, avg: 8 }]
+        }]
+    };
+    const [stats9994] = runMarksPipeline([course9994]);
+    approxEqual(stats9994.gradedWeight, 100, 1e-9, '99.94 gradedWeight snaps to 100');
+    approxEqual(stats9994.ungradedWeight, 0, 1e-9, '99.94 ungradedWeight snaps to 0');
+    assert.strictEqual(stats9994.isFullyGraded, true, '99.94 must be marked fully graded');
+    approxEqual(stats9994.overallPct, 100, 1e-9, '99.94 overallPct remains 100');
+    approxEqual(stats9994.totalObtained, 100, 1e-9, '99.94 totalObtained scales to 100');
+    approxEqual(stats9994.avgGradedWeight, 100, 1e-9, '99.94 avgGradedWeight snaps to 100');
+    approxEqual(stats9994.totalAvgObtained, 80, 1e-9, '99.94 totalAvgObtained scales to 80');
+
+    const course9990 = {
+        courseName: 'CS1020B',
+        categories: [{
+            name: 'Final',
+            items: [{ label: '1', weight: 99.9, obtained: 10, total: 10, avg: 8 }]
+        }]
+    };
+    const [stats9990] = runMarksPipeline([course9990]);
+    assert.strictEqual(stats9990.isFullyGraded, false, '99.90 must NOT snap (> 99.9 strict)');
+    approxEqual(stats9990.gradedWeight, 99.9, 1e-9, '99.90 gradedWeight stays 99.9');
+    approxEqual(stats9990.ungradedWeight, 0.1, 1e-9, '99.90 ungradedWeight stays 0.1');
+
+    const course9950 = {
+        courseName: 'CS1020C',
+        categories: [{
+            name: 'Final',
+            items: [{ label: '1', weight: 99.5, obtained: 10, total: 10, avg: 8 }]
+        }]
+    };
+    const [stats9950] = runMarksPipeline([course9950]);
+    assert.strictEqual(stats9950.isFullyGraded, false, '99.50 must NOT snap');
+    approxEqual(stats9950.gradedWeight, 99.5, 1e-9, '99.50 gradedWeight stays 99.5');
+    approxEqual(stats9950.ungradedWeight, 0.5, 1e-9, '99.50 ungradedWeight stays 0.5');
+});
+
 // ── 3. CGPA Planner & Color Scale Tests ──────────────────────────────────
 function loadCgpaHelpers() {
     const s1a = contentJs.indexOf('const NON_GPA_GRADES =');

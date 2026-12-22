@@ -3256,10 +3256,18 @@ function computeCourseStats(course) {
         avgGradedWeight += catAvgWeight;
     });
 
-    const ungradedWeight = Math.max(0, 100 - gradedWeight);
     const overallPct = gradedWeight > 0 ? (totalObtained / gradedWeight * 100) : 0;
     const classAvgPct = avgGradedWeight > 0 ? (totalAvgObtained / avgGradedWeight * 100) : 0;
-    const isFullyGraded = ungradedWeight <= 0.01;
+    const isFullyGraded = gradedWeight > 99.9;
+    if (isFullyGraded && gradedWeight < 100) {
+        totalObtained = overallPct;
+        gradedWeight = 100;
+    }
+    if (avgGradedWeight > 99.9 && avgGradedWeight < 100) {
+        totalAvgObtained = classAvgPct;
+        avgGradedWeight = 100;
+    }
+    const ungradedWeight = isFullyGraded ? 0 : Math.max(0, 100 - gradedWeight);
 
     return {
         totalObtained,
