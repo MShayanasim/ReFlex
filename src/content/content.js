@@ -6906,6 +6906,17 @@ function renderTranscriptDashboard(semesters) {
             });
         });
 
+        // Flip open What-If popover upward when near bottom of card or viewport
+        const activePop = bentoGrid.querySelector('.ff-tr-grade-popover');
+        if (activePop) {
+            const popRect = activePop.getBoundingClientRect();
+            const cardRect = mainCard.getBoundingClientRect();
+            const overflowsDown = popRect.bottom > Math.min(window.innerHeight - 12, cardRect.bottom - 4);
+            if (overflowsDown && popRect.top > 120) {
+                activePop.classList.add('is-above');
+            }
+        }
+
         // Attach celebratory transcript letter only when semester changes (avoids flickering on simulation)
         if (window.ffAttachTranscriptLetter && lastLetterSemIdx !== currentSemesterIndex) {
             lastLetterSemIdx = currentSemesterIndex;
