@@ -1,134 +1,171 @@
-# ReFlex — FAST-NUCES Flex Portal Browser Extension
+<div align="center">
+  <img src="assets/icons/reflex-icon-128.png" alt="ReFlex" width="128" />
 
-[![Chrome Web Store Version](https://img.shields.io/chrome-web-store/v/hljpjnkdjelocgcgocknamkjafgbfkfg.svg?label=Chrome%20Web%20Store&color=blue&logo=googlechrome&logoColor=white&style=for-the-badge)](https://chromewebstore.google.com/detail/reflex/hljpjnkdjelocgcgocknamkjafgbfkfg)
-[![Firefox Add-ons](https://img.shields.io/amo/v/reflex-fast.svg?label=Firefox%20Add-ons&color=orange&logo=firefoxbrowser&logoColor=white&style=for-the-badge)](https://addons.mozilla.org/en-US/firefox/addon/reflex-fast/)
-[![Tutorial/Showcase](https://img.shields.io/badge/Tutorial%2FShowcase-Watch_Video-red?logo=youtube&logoColor=white&style=for-the-badge)](https://drive.google.com/file/d/1lry20sllleA1AT1_nennfn8N0foRct6B/view?usp=sharing)
+  <p>A handcrafted, zero-dependency interface and academic toolkit for the FAST-NUCES Flex Student Portal.</p>
 
-The official FAST Flex portal works. It just barely does.
+  <p>
+    <a href="https://chromewebstore.google.com/detail/reflex/hljpjnkdjelocgcgocknamkjafgbfkfg"><img src="https://img.shields.io/chrome-web-store/v/hljpjnkdjelocgcgocknamkjafgbfkfg?label=Chrome&style=for-the-badge&color=2563EB&labelColor=0D182B" alt="Chrome Web Store" /></a>
+    <a href="https://chromewebstore.google.com/detail/reflex/hljpjnkdjelocgcgocknamkjafgbfkfg"><img src="https://img.shields.io/chrome-web-store/users/hljpjnkdjelocgcgocknamkjafgbfkfg?label=Installs&style=for-the-badge&color=2563EB&labelColor=0D182B" alt="Chrome Web Store installs" /></a>
+    <a href="https://chromewebstore.google.com/detail/reflex/hljpjnkdjelocgcgocknamkjafgbfkfg"><img src="https://img.shields.io/chrome-web-store/rating/hljpjnkdjelocgcgocknamkjafgbfkfg?label=Rating&style=for-the-badge&color=2563EB&labelColor=0D182B" alt="Chrome Web Store rating" /></a>
+    <a href="https://addons.mozilla.org/en-US/firefox/addon/reflex-fast/"><img src="https://img.shields.io/amo/v/reflex-fast?label=Firefox&style=for-the-badge&color=FF7139&labelColor=0D182B" alt="Firefox Add-ons" /></a>
+  </p>
 
-ReFlex is a browser extension (Chrome, Edge, Brave, and Firefox Desktop & Android) for the FAST-NUCES FlexStudent portal that completely replaces the official Flex experience with a handcrafted, premium dashboard. Built by a FAST student, for FAST students — every single feature was designed to solve a real frustration with the original UI.
+  <p>
+    <a href="#features">Features</a> ·
+    <a href="#installation">Installation</a> ·
+    <a href="#privacy-and-security">Privacy</a> ·
+    <a href="#development">Development</a> ·
+    <a href="CHANGELOG.md">Changelog</a>
+  </p>
+</div>
 
----
+## Overview
 
-### ⚔️ ReFlex vs. Original Flex — Head to Head
+ReFlex is a browser extension for Chrome, Edge, Brave, and Firefox (Desktop and Android) that replaces the dated FAST-NUCES FlexStudent portal (`flexstudent.nu.edu.pk`) with a clean, responsive dashboard while keeping the official portal as the source of truth.
+
+Built entirely in pure vanilla JavaScript with zero third-party runtime dependencies, ReFlex loads instantly via a zero-flash veil, stores academic snapshots locally in your browser scoped per student account, and offers optional background email alerts when teachers upload or edit marks.
+
+## ReFlex vs. Original Flex
 
 | Feature | Original Flex | ReFlex |
 |---|---|---|
-| Visual design | Dated, bright, cluttered | Premium handcrafted UI (Universal Deep Navy & Royal Ocean Light) |
-| Marks layout | One massive scrolling table per course | Compact horizontal tabs, zero scrolling |
-| Grade changes | No notification | Background push email alerts & visual badges |
-| GPA projection | None | Live SGPA & CGPA planner with 8-tier colors |
-| Class comparison | Raw numbers only | Visual progress bar with class avg pointer |
-| Min / Max marks | Buried in table | Highlighted pill badge per assessment |
-| Attendance insight | Percentage only | Absent hours warnings, tab dots & filtering |
-| Page load | Flash of ugly native UI | Zero-flash veil — ReFlex loads first |
-| Sidebar navigation | No active page indicator | Live active pointer & retractable sidebar |
-| Toggle back | Impossible without uninstalling | One-click native switch in the top bar |
-| Performance | Heavy server-rendered pages | Pure vanilla JS, zero third-party libraries |
+| Visual design | Dated, cluttered tables | Deep Navy dark mode and Royal Ocean light mode |
+| Marks layout | One long stacked table per course | Compact horizontal tabs with keyboard navigation |
+| Grade updates | No notification | `NEW`/`UPD` badges, updates drawer, and optional email alerts |
+| GPA projection | None | Live SGPA and CGPA planner with FAST `.5` rounding parity |
+| Attendance insight | Percentage only | Absents-allowed counter, tab dots, and absents-only filter |
+| Page load | Flash of unstyled native UI | Zero-flash veil with synchronous theme switching |
+| Native fallback | Not available | One-click toggle back to the original portal UI |
 
----
+## Features
 
-### ✨ Full Feature List
+### Design and themes
 
-#### 🎨 Design & UX
-- **Universal Deep Navy Dark Mode** — Handcrafted deep navy (`#0D182B`), warm cream (`#F4EDE0`), and ice-blue (`#38BDF8`) theme applied across every corner of the portal — Marks, Attendance, Transcript, Login screen, Fee Challans, Course Registration, and native tables — with zero bright flashbangs.
-- **Crisp Royal Ocean Light Mode** — Modern light palette featuring crisp Royal Ocean Blue (`#2563EB` / `#0284C7`) accents, clean typography, and zero purple "AI slop".
-- **Zero-Flash Veil Technology & Synchronous Transition Lock** — ReFlex drops an invisible veil over the native UI the millisecond the page begins loading. Theme switches commit in a single synchronous paint frame with zero multi-frame transition stutter.
-- **Compact Tab Navigation & Keyboard Controls** — The Marks and Transcript pages replace stacked tables with sleek horizontal tab bars supporting full keyboard navigation (`ArrowLeft` / `ArrowRight` / `Home` / `End`). Switch between courses or semesters in a single click — no scrolling, no hunting.
-- **Unified Custom Dropdowns** — Cohesive custom dropdown menus styled natively for Dark and Light mode across the Marks GPA calculator, GPA Planner, and Feedback panels.
-- **Animated Progress Bars with Grade Thresholds** — A gradient bar with an elastic swerve animation and infinite pulsing stream tracks your current weighted percentage relative to the class average, annotated with visual grade thresholds (A, B+, etc.) and distinct markers for both.
+- **Universal Deep Navy dark mode:** Applies a cohesive `#0D182B` navy, `#F4EDE0` warm cream, and `#38BDF8` ice-blue palette across every portal page including login, tables, and challans.
+- **Royal Ocean light mode:** Pairs crisp light surfaces with `#2563EB` accents and compressed local WOFF2 typography.
+- **Zero-flash veil:** Hides the native portal during load and commits theme switches in a single synchronous frame.
+- **Keyboard-navigable tabs:** Switch courses and semesters with `ArrowLeft`, `ArrowRight`, `Home`, and `End` with no vertical scrolling.
+- **One-click native toggle:** A top-bar switch reveals the original Flex UI immediately and restores ReFlex without a reload.
+- **Retractable SPA-aware sidebar:** Collapsible navigation with persisted state and a live active-page indicator that tracks client-side route changes.
 
-#### 📊 Marks Dashboard
-- **Recent Updates Drawer** — A slide-out drawer aggregates all new or updated marks across all your courses in one place. Clicking an update automatically switches to that course tab and scrolls to the exact highlighted row.
-- **Live Sync Engine ("Ghost Sync")** — A dedicated Sync button on the Marks page silently fetches your latest marks from the server in an invisible background frame and hot-swaps the UI without ever reloading the page. It even automatically runs in the background every few minutes to keep you instantly up to date.
-- **Interactive First-Time Tutorial** — When you first open the Marks page, an elegant, interactive overlay tutorial highlights and explains all the new features, complete with a replay button in the extension popup.
-- **Live SGPA & CGPA Planner** — Select any target grade (C through A+) from a dropdown to calculate the exact percentage needed across remaining coursework, alongside a live projected SGPA & CGPA display with 8-tier dynamic colors and a compact planner toggle. Built with FAST `.5` rounding parity, automatic repeat-course replacement, non-credit (`S`/`U`/`NC`) exclusion, and completion locking once grading is finalized.
-- **Best of N Drop Logic & Exact Weight Reconciliation** — Fully supports complex grading structures where the lowest quizzes or assignments are dropped (visually struck through) and automatically reconciles fractional assessment weights so rounding drift matches the official FLEX total.
-- **Current Grade & GPA Badge** — Your live grade and GPA points are displayed prominently with a colour-coded badge (emerald for A, indigo for B, amber for C, and so on).
-- **NEW & UPDATED Tracking** — ReFlex saves a local snapshot of your marks. When a teacher uploads a new quiz or edits a previous score, the changed row is instantly tagged with a bright `NEW` or `UPD` badge. You always know exactly what changed since your last visit.
-- **Below-Average Warning** — Every assessment that you scored below the class average is automatically flagged with a `!` warning indicator, so you know precisely where you lost ground.
-- **Class Average Analytics** — Every single assessment row shows the class average right alongside your score for instant comparison. You can click on the scores in the Grand Final Marks card to instantly toggle between raw Marks and Weightage percentages.
-- **Minimum & Maximum Marks** — Know the highest and lowest scores in the class for every assessment with a subtle Ocean Blue `Min X | Max Y` pill badge.
-- **Graded vs. Remaining Breakdown** — A clear stats row always shows how much of your grade has been evaluated and how much of the final percentage is still unplayed.
+### Marks dashboard
 
-#### 📅 Attendance Page
-- **Absents Allowed Counter** — ReFlex calculates and displays exactly how many more hours you can afford to miss before dropping below the 80% threshold — directly above each course attendance table.
-- **Live Absent Hours Warning (With a Desi Touch)** — Tracks your absent hours from a clean 100% attendance green tier through contextual desi warning messages (from chill warnings to "repeat confirmed 🤝"). Click any warning message to roll a new one!
-- **Subject Tab Warning Dots** — Course tabs highlight warning dots whenever a subject is approaching or exceeding the 80% attendance threshold, making shortages impossible to miss.
-- **Show Absents Only Filter** — A dedicated button above each table lets you instantly filter to show only the dates you were absent, saving you from scrolling through long tables.
+- **Ghost Sync refresh:** Silently fetches updated marks in the background and hot-swaps the dashboard without reloading the page or losing your active tab.
+- **Recent Updates drawer:** Aggregates every `NEW` and `UPD` assessment in one slide-out view; clicking an entry jumps straight to the course tab and highlighted row.
+- **Live SGPA and CGPA planner:** Calculates the exact percentage required for any target grade (`C` through `A+`) alongside projected SGPA and CGPA using FAST `.5` rounding parity, repeat-course replacement, and 8-tier color coding.
+- **Best-of-N and weight reconciliation:** Automatically strikes through dropped lowest assessments and reconciles rounded fractional weights to match official Flex totals.
+- **Class analytics:** Shows class average markers, below-average `!` flags, `Min | Max` range pills, animated grade-threshold progress bars, and raw-vs-weightage score toggles.
+- **Interactive tutorial:** Walks first-time users through the Marks dashboard, with a replay button in the extension popup.
 
-#### 📜 Transcript Page
-- **PDF Transcript Export** — Download cleanly styled PDF records of specific semesters or your entire academic history in one click with a tiny zero-dependency built-in PDF exporter.
-- **Semester Tab Navigation** — Navigate through your entire academic history with a sleek horizontal tab bar, separated cleanly by semester.
-- **SGPA & CGPA Rings** — Every semester tab features beautifully styled visual rings displaying your Semester GPA and Cumulative GPA at a glance.
-- **Clean Structured Layout & Repeat-Course CGPA Accuracy** — The native Transcript page gets the full ReFlex treatment with a structured card layout clearly showing credit weights, point contributions, `Repeat` badges, and deduplicated repeat-course CGPA matching FAST-NUCES rules (keeping the latest attempt).
-- **Inline Course GPA** — See the precise point value (e.g. 4.00) for every course right next to its letter grade.
-- **Global Credit-Hour Cache** — ReFlex reads your transcript data and stores credit-hour information locally, which it then uses to power accurate GPA calculations and attendance heuristics across the portal.
+### Attendance tracker
 
-#### 🧭 Navigation & Global Controls
-- **Course Feedback Auto-Fill** — Instantly complete the mandatory end-of-semester course evaluation forms! Inject a magical panel at the top of the questionnaire with 1-click presets: *Strongly Agree*, *Agree*, *Random* (intelligent, human-like distribution), *Disagree*, and *Strongly Disagree*. A *Clear* and *Submit* button save you from ever scrolling down the page.
-- **Automated Email Notifications** — The crown jewel of ReFlex. When enabled, ReFlex silently monitors your portal in the background. If a teacher uploads a new mark or changes an existing one, you immediately receive a beautifully formatted email alert directly to your Google inbox! No more obsessively refreshing the portal during finals week. *(Note: This feature requires you to link your Google account and keep your Flex session logged in).*
-- **Persistent Keep-Alive Heartbeat** — Fed up with session timeouts? ReFlex runs a silent background heartbeat to ensure your Flex session stays logged in continuously until you close your browser or your PC goes to sleep.
-- **Retractable Sidebar & Live Active Pointer** — A collapsible left sidebar with persisted state and a sharp active-page indicator following your navigation across every section of the portal — Home, Attendance, Marks, Transcript, Course Registration, Fee Details, and more — without a page reload.
-- **One-Click Native Toggle** — A minimal, premium toggle switch lives permanently in the portal's top navigation bar, right next to your profile. Flip it once to instantly reveal the original native Flex UI. Flip it back to restore ReFlex. No refresh required.
-- **SPA-Aware Navigation** — ReFlex fully respects the portal's single-page navigation. It watches for URL changes, tears down cleanly, and re-injects the right UI for every page you land on.
+- **Absents-allowed counter:** Calculates how many more lecture hours you can miss before dropping below the 80% threshold.
+- **Live warning tiers:** Tracks absence hours from 100% green tiers through clickable desi warning messages.
+- **Subject tab warning dots:** Flags courses approaching or exceeding the 80% threshold directly on the tab bar.
+- **Show Absents Only filter:** Collapses attendance logs to missed dates in a single click.
 
-#### ⚡ Performance & Privacy
-- **Zero Third-Party Dependencies & Compressed Assets** — No React, no jQuery, no external bloat. ReFlex is 100% pure vanilla JavaScript with a built-in zero-dependency PDF generator and compressed WOFF2 fonts & icons for near-instant loading.
-- **Per-Student Storage Isolation & Stateless Sync** — Your marks snapshot, baselines, planner selections, and UI settings are scoped per student Roll Number / account identifier in your browser's local storage so shared browsers never mix data. If you enable Email Alerts, your email address and grade summaries are routed securely through a 100% stateless Cloudflare Worker to deliver the email. Nothing is ever saved to a database. Your academic data stays yours.
-- **Manifest V3 Compliant** — Built to the latest browser extension security standard with a minimal, honest permission set.
-- **Detailed Release History** — See [CHANGELOG.md](./CHANGELOG.md) for full v3.0.0 release notes.
+### Transcript and PDF export
 
----
+- **Built-in PDF exporter:** Generates styled single-semester or full academic history PDFs with a zero-dependency internal generator.
+- **Semester tabs with GPA rings:** Displays visual SGPA and CGPA rings alongside inline course point values.
+- **Repeat-course deduplication:** Computes CGPA per FAST-NUCES rules (keeping the latest attempt) and marks repeated courses with a `Repeat` badge.
+- **Global credit-hour cache:** Reads and stores credit-hour metadata locally to power accurate GPA planning across the portal.
 
-### 🛡️ Permissions Used
-- `identity` — Securely fetches your Google email address to send you grade notification alerts (no passwords accessed).
-- `alarms` & `offscreen` — Allows the extension to silently wake up in the background and check for grade updates without opening visible browser tabs (`offscreen` is Chromium-only; Firefox parses directly in the background event page).
-- `storage` — Saves your marks snapshot locally so it can detect NEW and UPDATED grades, and saves your UI preferences.
-- `notifications` — Displays native browser alerts if your Google login expires or an email fails to send.
-- `host_permissions` — Scoped strictly to `https://flexstudent.nu.edu.pk/*` to inject the UI securely over HTTPS on the university portal only.
+### Automation and notifications
 
----
+- **Optional Gmail grade alerts:** Monitors marks in the background and sends formatted email notifications via a stateless Cloudflare Worker when scores change (requires linking your Google email and an active Flex session).
+- **Keep-alive session heartbeat:** Periodically pings the portal to reduce unexpected session timeouts while your browser stays open.
+- **Course feedback auto-fill:** Adds one-click presets (*Strongly Agree*, *Agree*, *Random*, *Disagree*, *Strongly Disagree*), *Clear*, and *Submit* controls above evaluation forms.
 
-## 🚀 Installation
+## Supported pages
 
-### 🌐 Install from Chrome Web Store (Chrome, Edge, Brave — Recommended)
+- Home dashboard
+- Marks and assessment breakdowns
+- Attendance logs
+- Transcript and PDF export
+- Course feedback questionnaires
+- Course registration
+- Fee details and challans
+- Login screen (including reCAPTCHA theme matching)
 
-You can install ReFlex officially from the Chrome Web Store to get automatic updates:
+## Privacy and security
 
-[![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Install_Now-blue?logo=googlechrome&logoColor=white&style=for-the-badge)](https://chromewebstore.google.com/detail/reflex/hljpjnkdjelocgcgocknamkjafgbfkfg)
+- **Per-student local storage:** Marks snapshots, baselines, credit caches, and planner settings are stored in `chrome.storage.local` scoped per roll number or account ID so shared browsers never mix data.
+- **Zero telemetry:** No analytics, tracking scripts, advertising SDKs, or third-party trackers.
+- **Stateless email delivery:** When optional Gmail alerts are enabled, email addresses and grade summaries pass through a stateless Cloudflare Worker solely to send the message; nothing is persisted to a database.
+- **Minimal Manifest V3 permissions:** Host access is restricted strictly to `https://flexstudent.nu.edu.pk/*`.
 
-### 🦊 Install from Firefox Add-ons (Desktop & Android)
+See the full [Privacy Policy](PRIVACY.md) for details on data handling and Google OAuth scope usage.
 
-Install ReFlex officially for Firefox Desktop and Firefox for Android *(Gmail background email alerts require Desktop)*:
+## Permissions
 
-[![Firefox Add-ons](https://img.shields.io/badge/Firefox_Add--ons-Install_Now-orange?logo=firefoxbrowser&logoColor=white&style=for-the-badge)](https://addons.mozilla.org/en-US/firefox/addon/reflex-fast/)
+- `storage` — Saves local marks snapshots, update badges, credit caches, and UI preferences.
+- `identity` — Reads your Google email address only when you opt in to grade alert emails (no password access).
+- `alarms` and `offscreen` — Schedules silent background grade checks without opening visible tabs (`offscreen` is Chromium-only; Firefox parses directly in its background event page).
+- `notifications` — Displays native alerts if your session expires or an email alert fails to send.
+- `host_permissions` — Scoped strictly to `https://flexstudent.nu.edu.pk/*`.
 
----
+## Installation
 
-### 🛠️ Manual Installation (Developer Mode)
+### Chrome, Edge, and Brave (Recommended)
 
-If you prefer to install the latest developer version manually on any Chromium-based browser (Google Chrome, Microsoft Edge, Brave, etc.), follow these steps:
+Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/reflex/hljpjnkdjelocgcgocknamkjafgbfkfg) to receive automatic updates.
 
-### Step 1: Download the Extension
-1. Go to the [Releases page](../../releases) (or click the green **Code** button and select **Download ZIP**).
-2. Download the latest `ReFlex-v3.0.0.zip` file.
-3. Extract the downloaded ZIP file to an easily accessible folder on your computer.
+### Firefox (Desktop and Android)
 
-### Step 2: Load into Your Browser
-1. Open your browser and navigate to the extensions page:
-   - **Chrome / Brave:** Type `chrome://extensions/` in the URL bar and press Enter.
-   - **Edge:** Type `edge://extensions/` in the URL bar and press Enter.
-2. Turn on **Developer mode** (usually a toggle switch located in the top-right or bottom-left corner of the extensions page).
-3. Click the **Load unpacked** button that appears.
-4. Select the folder where you extracted the ReFlex files in Step 1.
+Install from [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/reflex-fast/). Background Gmail alerts require Firefox Desktop.
 
-### Step 3: Enjoy! 🎉
-1. The ReFlex extension should now appear in your list of installed extensions.
-2. Log in to the [FAST-NUCES Flex Portal](https://flexstudent.nu.edu.pk/) and navigate to your **Marks** or **Transcript** page to see the new UI in action!
+### Manual installation (Developer Mode)
 
-> **Note:** Whenever you download a newer version of ReFlex in the future, just replace the files in your folder and click the **↻ (Refresh)** icon on the extension card in your browser to apply the updates.
+1. Download the latest release `.zip` from [GitHub Releases](https://github.com/MShayanasim/ReFlex/releases/latest) and extract it to a folder.
+2. Open `chrome://extensions/` (Chrome/Brave) or `edge://extensions/` (Edge) and enable **Developer mode**.
+3. Click **Load unpacked** and select the extracted folder.
+4. Log in to [flexstudent.nu.edu.pk](https://flexstudent.nu.edu.pk/) and open your **Marks** or **Transcript** page.
 
----
+## Development
 
-**Built with 🖤 at FAST-NUCES Karachi.**
+### Stack
+
+- Pure vanilla JavaScript (Manifest V3) with zero runtime dependencies
+- Built-in zero-dependency PDF generator and compressed local WOFF2 fonts
+- Node.js regression test suite and `.zip` release packager
+- Optional stateless Cloudflare Worker for grade-change email delivery
+
+### Testing and packaging
+
+```bash
+# Run the automated regression test suite
+node tests/run.js
+
+# Build a clean Chrome Web Store release .zip (runs tests first)
+node scripts/pack.js
+
+# Build a clean Firefox Add-ons release .zip
+node scripts/pack.js --firefox
+```
+
+### Project map
+
+```text
+├── manifest.json       # Chrome Manifest V3 extension definition
+├── src/
+│   ├── background/     # Service worker, alarms, sync, and alert routing
+│   ├── content/        # Portal UI injection, Marks, Attendance, Transcript, Feedback
+│   ├── offscreen/      # Chromium offscreen parser and zero-dependency PDF generator
+│   └── popup/          # Extension toolbar settings popup
+├── assets/             # Local WOFF2 fonts, icons, and static data
+├── cloudflare-worker/  # Stateless worker for optional email notifications
+├── scripts/            # Release packager (pack.js)
+└── tests/              # Automated regression suite (run.js)
+```
+
+## Contributing
+
+1. Fork the repository and create a branch for your change.
+2. Make your edits while keeping ReFlex free of external runtime dependencies.
+3. Run `node tests/run.js` and ensure all checks pass (add regression cases when changing grade math, CGPA, attendance, or manifest logic).
+4. Open a pull request with a clear summary of what changed.
+
+## Disclaimer
+
+ReFlex is an independent, open-source community project built by a FAST-NUCES student. It is not affiliated with, endorsed by, or sponsored by FAST-NUCES, and it does not modify university records on the server side. Always verify critical academic information against the official Flex portal.
