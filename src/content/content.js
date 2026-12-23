@@ -3192,6 +3192,7 @@ function computeCourseStats(course) {
         let catAvgObtained = 0, catAvgTotal = 0, catAvgWeight = 0;
         let catTotalWeight = 0;
         let comparableObtained = 0, comparableAvg = 0;
+        let comparableWtObtained = 0, comparableAvgWt = 0, hasComparableWt = false;
         let catWtObtained = 0;
         let catAvgWtObtained = 0;
         let hasAvg = false;
@@ -3224,6 +3225,11 @@ function computeCourseStats(course) {
                 if (effObt !== null && item.avg !== null && item.avg !== undefined) {
                     comparableObtained += effObt;
                     comparableAvg += item.avg;
+                    if (w > 0 && item.total > 0) {
+                        comparableWtObtained += (effObt / item.total) * w;
+                        comparableAvgWt += (item.avg / item.total) * w;
+                        hasComparableWt = true;
+                    }
                 }
             }
         });
@@ -3245,6 +3251,9 @@ function computeCourseStats(course) {
             catTotalWeight,
             comparableObtained,
             comparableAvg,
+            comparableWtObtained,
+            comparableAvgWt,
+            hasComparableWt,
             catWtObtained,
             catAvgWtObtained,
             hasAvg
@@ -4180,17 +4189,25 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                 catTotalWeight,
                 comparableObtained,
                 comparableAvg,
+                comparableWtObtained,
+                comparableAvgWt,
+                hasComparableWt,
                 catWtObtained,
                 catAvgWtObtained,
                 hasAvg
             } = stats.categoryStats.get(cat);
-            const catPct = catTotal > 0 ? (catObtained / catTotal * 100) : 0;
-            const catAvgPct = (hasAvg && catAvgTotal > 0) ? (catAvgObtained / catAvgTotal * 100) : 0;
-            const isBelow = hasAvg && catPct < catAvgPct;
-
-            const catDiff = hasAvg ? (comparableObtained - comparableAvg) : null;
+            const useWeightedDiff = hasAvg && hasComparableWt;
+            const rawDiff = hasAvg ? (comparableObtained - comparableAvg) : null;
+            const wtDiff = useWeightedDiff ? (comparableWtObtained - comparableAvgWt) : null;
+            const catDiffRaw = useWeightedDiff ? wtDiff : rawDiff;
+            const catDiff = (catDiffRaw !== null && Math.abs(catDiffRaw) < 0.005) ? 0 : catDiffRaw;
+            const isBelow = catDiff !== null && catDiff < 0;
             const diffSign = catDiff !== null ? (catDiff >= 0 ? '+' : '') : '';
             const diffClass = catDiff !== null ? (catDiff >= 0 ? 'is-positive' : 'is-negative') : '';
+            const diffUnit = useWeightedDiff ? ' wt' : '';
+            const diffTitle = useWeightedDiff
+                ? 'Weighted difference vs class average'
+                : 'Raw marks difference vs class average';
 
             const card = document.createElement('div');
             card.className = 'ff-card' + (isBelow ? ' ff-alert' : '');
@@ -4198,7 +4215,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             card.innerHTML = `
                 <div class="ff-card-top-row">
                     <span class="ff-card-weight-meta">${catTotalWeight.toFixed(1)}% of overall</span>
-                    ${catDiff !== null ? `<span class="ff-card-diff ${diffClass}" title="Raw marks difference vs class average">${diffSign}${catDiff.toFixed(2)} vs avg</span>` : ''}
+                    ${catDiff !== null ? `<span class="ff-card-diff ${diffClass}" title="${diffTitle}">${diffSign}${catDiff.toFixed(2)}${diffUnit} vs avg</span>` : ''}
                 </div>
                 <p class="ff-cat-title">${esc(cat.name)}</p>
                 <div class="ff-card-scores">

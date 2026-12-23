@@ -667,6 +667,30 @@ suite('Marks', '20. Course-level >99.9 weight snap completes Grand Total without
     approxEqual(stats9950.ungradedWeight, 0.5, 1e-9, '99.50 ungradedWeight stays 0.5');
 });
 
+suite('Marks', "21. Category weighted vs-avg comparison catches Simpson's Paradox (equal weights on unequal totals)", () => {
+    const course = {
+        courseName: 'CS1021',
+        categories: [{
+            name: 'Sessional-I',
+            items: [
+                { label: '1', weight: 5, obtained: 0, total: 2, avg: 1.2 },
+                { label: '2', weight: 5, obtained: 6, total: 14, avg: 1.8 },
+                { label: '3', weight: 5, obtained: 10, total: 10, avg: null }
+            ]
+        }]
+    };
+    const [stats] = runMarksPipeline([course]);
+    const catStats = stats.categoryStats.get(course.categories[0]);
+    assert.strictEqual(catStats.hasComparableWt, true, 'hasComparableWt must be true');
+    approxEqual(catStats.comparableObtained, 6, 1e-9, 'raw comparableObtained');
+    approxEqual(catStats.comparableAvg, 3, 1e-9, 'raw comparableAvg');
+    assert.ok(catStats.comparableObtained > catStats.comparableAvg, 'raw marks appear above average');
+    approxEqual(catStats.comparableWtObtained, (6 / 14) * 5, 1e-9, 'weighted comparableWtObtained excludes avg:null item');
+    approxEqual(catStats.comparableAvgWt, (1.2 / 2 + 1.8 / 14) * 5, 1e-9, 'weighted comparableAvgWt');
+    assert.ok(catStats.comparableWtObtained < catStats.comparableAvgWt, 'weighted comparison detects below-average');
+    approxEqual(catStats.comparableWtObtained - catStats.comparableAvgWt, -1.5, 1e-9, 'weighted delta is -1.5 wt');
+});
+
 // ── 3. CGPA Planner & Color Scale Tests ──────────────────────────────────
 function loadCgpaHelpers() {
     const s1a = contentJs.indexOf('const NON_GPA_GRADES =');
