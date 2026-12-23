@@ -4,6 +4,66 @@ All notable changes, features, optimizations, UI/UX refinements, and security/re
 
 ---
 
+## [3.3.1] — 2026-12-22
+
+Patch release focused on GPA Planner polish, background sync and email queue reliability, teardown cleanup, and Cloudflare Worker hardening.
+
+### ✨ Improvements
+
+- **GPA Planner Polish (`src/content/content.js`, `src/content/styles.css`):**
+  - Added themed hover tooltips for truncated course names inside the GPA Planner.
+  - Prevented subscript truncation across viewport sizes.
+
+### 🐛 Fixes & Reliability
+
+- **Background Sync & Email Queue (`src/background/background.js`):**
+  - Hardened email queue handling (missing queue start time, `401` expiry handling, and targeted Mark-as-Read cleanup).
+  - Added background sync overlap locking, fetch timeouts, and CSRF token persistence.
+- **Transcript Teardown & Code Cleanup (`src/content/content.js`, `src/content/ff-observer.js`):**
+  - Cleaned up transcript event listeners on teardown, deduplicated the `SemId` helper, removed dead `ff_sync=1` logic, and synced parser parity across content and offscreen parsers.
+- **Cloudflare Worker (`cloudflare-worker/src/worker.js`):**
+  - Tightened strict UUID `moz-extension://` CORS origin validation.
+  - Returns `400` on malformed JSON request bodies and `401` on unauthorized `/api/email` requests.
+- **Verification (`tests/run.js`):**
+  - Added regression tests covering the audit fixes and skipped checks for gitignored `scripts/pack.js` when absent.
+
+### 🤝 Credits
+
+- Thanks to [**Sameer**](https://github.com/MSameer0) for the reliability and cleanup audit in **PR #11**.
+
+---
+
+## [3.3.0] — 2026-12-22
+
+Feature release redesigning the Transcript experience with minimalist bento cards and What-If / Marks prediction, adding a compact all-semester Marks archive, and hardening email alerts and Firefox Android login.
+
+### ✨ New Features
+
+- **Redesigned Transcript Bento Grid & Trend Sparklines (`src/content/content.js`, `src/content/styles.css`):**
+  - Minimalist bento card layout with smooth trend animations and an inline sparkline drawer.
+  - Repeat provenance tracking and **What-If** grade simulation while preserving immutability and repeat-course deduplication.
+- **In-Progress (`I`) Prediction & Marks Mapping (`src/content/content.js`):**
+  - Maps current Marks into in-progress (`I`) transcript entries to predict semester SGPA/CGPA and repeat-retake projections.
+  - Reliable `fetchMarksForTranscriptSemester` flow with caching, auth redirect handling, mismatch retry, and archive fallback.
+- **Compact All-Semester Marks Archive & Dropdown (`src/content/content.js`, `src/background/background.js`):**
+  - Compact storage codec with round-trip fidelity, Grand Total preservation, and **>55% space savings**.
+  - Per-student isolation, roll-number ↔ email alias adoption, empty guards, one-time backfill (`probedEmpty`), silent-fallback protection, and `archived_only` sync guard.
+  - Marks semester dropdown now shows the top 3 semesters with a **Load more / Load less** toggle that resets on reopen.
+- **Update Announcement Pill (`src/content/content.js`):**
+  - Added the expandable floating announcement pill for **v3.3.0** release highlights.
+
+### 🛡️ Email Alerts & Firefox Android Fixes
+
+- **Hardened Grade Alert Emails (`src/background/background.js`, `cloudflare-worker/src/worker.js`):**
+  - `NEW` → `UPDATED` replaces queued items in place, and Mark-as-Read prunes both variants.
+  - Summarizes oversized `>50`-item batches within Worker limits; clears wedged batches on HTTP `400` while retrying on `500`.
+  - Shared-profile student scoping auto-binds the primary student and prevents another student's grades from leaking.
+  - Hashes email rate-limit keys via `sha256Prefix` and includes plain-text `textContent` fallback in email payloads.
+- **Firefox Android Cold-Start Login (`src/background/background.js`):**
+  - Handles Firefox Android cold-start sender URL differences, IndexedDB error recovery, and retries.
+
+---
+
 ## [3.0.1] — 2026-12-08
 
 Patch release fixing Marks update badge persistence, cross-page student scoping consistency, and storage sync edge cases discovered after the v3.0.0 rollout.
