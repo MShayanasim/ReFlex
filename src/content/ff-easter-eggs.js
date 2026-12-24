@@ -426,11 +426,9 @@
         if (typeof raw !== 'string') return null;
         const s = raw.trim().toLowerCase();
         if (!s || s === 'default' || s === 'student' || s === 'user') return null;
-        let m = s.match(/^(\d{2})([a-z])-?(\d{4})$/);
-        if (m) return `${m[2]}${m[1]}${m[3]}`;
-        m = s.match(/^([a-z])(\d{2})(\d{4})@/);
-        if (m) return `${m[1]}${m[2]}${m[3]}`;
-        return s;
+        const m = s.match(/^(\d{2})([a-z])-?(\d{4})$/) || s.match(/^([a-z])(\d{2})(\d{4})@/);
+        if (!m) return s;
+        return /^\d/.test(m[1]) ? `${m[2]}${m[1]}${m[3]}` : `${m[1]}${m[2]}${m[3]}`;
     }
 
     function hashStudentKey(rawId) {
@@ -438,10 +436,7 @@
         if (!canonical) return null;
         const input = `rf-dino-v1:${canonical}`;
         let h = 0x811c9dc5;
-        for (let i = 0; i < input.length; i++) {
-            h ^= input.charCodeAt(i);
-            h = Math.imul(h, 0x01000193);
-        }
+        for (let i = 0; i < input.length; i++) h = Math.imul(h ^ input.charCodeAt(i), 0x01000193);
         return (h >>> 0).toString(16).padStart(8, '0');
     }
 
@@ -456,20 +451,15 @@
     }
 
     function sanitizeScoreEntry(raw) {
-        if (Array.isArray(raw)) {
-            const score = sanitizePositiveScore(raw[0]);
-            return score > 0 ? [score, sanitizeDay(raw[1])] : null;
-        }
-        const score = sanitizePositiveScore(raw);
-        return score > 0 ? [score, 0] : null;
+        const isArr = Array.isArray(raw);
+        const score = sanitizePositiveScore(isArr ? raw[0] : raw);
+        return score > 0 ? [score, isArr ? sanitizeDay(raw[1]) : 0] : null;
     }
 
     function sanitizeScoreMap(raw) {
         const out = {};
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-        const keys = Object.keys(raw);
-        for (let i = 0; i < keys.length; i++) {
-            const k = keys[i];
+        for (const k of Object.keys(raw)) {
             if (!HASH_KEY_RE.test(k)) continue;
             const entry = sanitizeScoreEntry(raw[k]);
             if (entry) out[k] = entry;
@@ -482,59 +472,36 @@
         const out = {};
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
         const pairs = [];
-        const keys = Object.keys(raw);
-        for (let i = 0; i < keys.length; i++) {
-            const k = keys[i];
+        for (const k of Object.keys(raw)) {
             if (!PENDING_KEY_RE.test(k)) continue;
             const score = sanitizePositiveScore(raw[k]);
             if (score > 0) pairs.push([k, score]);
         }
-        pairs.sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
-        const limit = Math.min(pairs.length, cap);
-        for (let i = 0; i < limit; i++) {
-            out[pairs[i][0]] = pairs[i][1];
-        }
+        pairs.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+        for (let i = 0; i < Math.min(pairs.length, cap); i++) out[pairs[i][0]] = pairs[i][1];
         return out;
     }
 
-    function mergeScoreEntries(entryA, entryB) {
-        if (!entryA) return entryB ? [entryB[0], entryB[1]] : null;
-        if (!entryB) return [entryA[0], entryA[1]];
-        if (entryA[0] > entryB[0]) return [entryA[0], entryA[1]];
-        if (entryB[0] > entryA[0]) return [entryB[0], entryB[1]];
-        return [entryA[0], Math.max(entryA[1], entryB[1])];
+    function mergeScoreEntries(a, b) {
+        if (!a) return b ? [b[0], b[1]] : null;
+        if (!b || a[0] > b[0]) return [a[0], a[1]];
+        return b[0] > a[0] ? [b[0], b[1]] : [a[0], Math.max(a[1], b[1])];
     }
 
     function mergeBestScoreMaps(mapA, mapB) {
         const a = sanitizeScoreMap(mapA);
         const b = sanitizeScoreMap(mapB);
         const out = {};
-        const keysA = Object.keys(a);
-        for (let i = 0; i < keysA.length; i++) {
-            const k = keysA[i];
-            out[k] = [a[k][0], a[k][1]];
-        }
-        const keysB = Object.keys(b);
-        for (let i = 0; i < keysB.length; i++) {
-            const k = keysB[i];
-            out[k] = mergeScoreEntries(out[k] || null, b[k]);
-        }
+        for (const k of Object.keys(a)) out[k] = [a[k][0], a[k][1]];
+        for (const k of Object.keys(b)) out[k] = mergeScoreEntries(out[k] || null, b[k]);
         return out;
     }
 
     function mergePendingMaps(mapA, mapB) {
         const a = sanitizePendingMap(mapA, MAX_SCORE_MAP_ENTRIES * 2);
         const b = sanitizePendingMap(mapB, MAX_SCORE_MAP_ENTRIES * 2);
-        const combined = {};
-        const keysA = Object.keys(a);
-        for (let i = 0; i < keysA.length; i++) {
-            combined[keysA[i]] = a[keysA[i]];
-        }
-        const keysB = Object.keys(b);
-        for (let i = 0; i < keysB.length; i++) {
-            const k = keysB[i];
-            combined[k] = Math.max(combined[k] || 0, b[k]);
-        }
+        const combined = { ...a };
+        for (const k of Object.keys(b)) combined[k] = Math.max(combined[k] || 0, b[k]);
         return sanitizePendingMap(combined, MAX_SCORE_MAP_ENTRIES);
     }
 
@@ -545,48 +512,28 @@
         if (keys.length <= cap) return clean;
         const protect = typeof activeHash === 'string' && HASH_KEY_RE.test(activeHash) ? activeHash : null;
         keys.sort((a, b) => {
-            if (protect) {
-                if (a === protect && b !== protect) return -1;
-                if (b === protect && a !== protect) return 1;
-            }
-            const ea = clean[a];
-            const eb = clean[b];
-            if (eb[1] !== ea[1]) return eb[1] - ea[1];
-            if (eb[0] !== ea[0]) return eb[0] - ea[0];
-            return a < b ? -1 : a > b ? 1 : 0;
+            if (protect && (a === protect || b === protect)) return a === protect ? -1 : 1;
+            const ea = clean[a], eb = clean[b];
+            return (eb[1] - ea[1]) || (eb[0] - ea[0]) || (a < b ? -1 : a > b ? 1 : 0);
         });
         const out = {};
-        for (let i = 0; i < cap; i++) {
-            const k = keys[i];
-            out[k] = [clean[k][0], clean[k][1]];
-        }
+        for (let i = 0; i < cap; i++) out[keys[i]] = [clean[keys[i]][0], clean[keys[i]][1]];
         return out;
     }
 
     function scoreMapsEqual(mapA, mapB) {
-        const a = sanitizeScoreMap(mapA);
-        const b = sanitizeScoreMap(mapB);
-        const keysA = Object.keys(a);
-        const keysB = Object.keys(b);
-        if (keysA.length !== keysB.length) return false;
-        for (let i = 0; i < keysA.length; i++) {
-            const k = keysA[i];
-            if (!b[k] || a[k][0] !== b[k][0] || a[k][1] !== b[k][1]) return false;
-        }
-        return true;
+        const a = sanitizeScoreMap(mapA), b = sanitizeScoreMap(mapB);
+        const keys = Object.keys(a);
+        if (keys.length !== Object.keys(b).length) return false;
+        return keys.every((k) => b[k] && a[k][0] === b[k][0] && a[k][1] === b[k][1]);
     }
 
     function pendingMapsEqual(mapA, mapB) {
         const a = sanitizePendingMap(mapA, MAX_SCORE_MAP_ENTRIES);
         const b = sanitizePendingMap(mapB, MAX_SCORE_MAP_ENTRIES);
-        const keysA = Object.keys(a);
-        const keysB = Object.keys(b);
-        if (keysA.length !== keysB.length) return false;
-        for (let i = 0; i < keysA.length; i++) {
-            const k = keysA[i];
-            if (a[k] !== b[k]) return false;
-        }
-        return true;
+        const keys = Object.keys(a);
+        if (keys.length !== Object.keys(b).length) return false;
+        return keys.every((k) => a[k] === b[k]);
     }
 
     function planScopedBestScoreSync(input) {
@@ -596,43 +543,18 @@
         const cleanPending = sanitizePendingMap(opts.pendingMap, MAX_SCORE_MAP_ENTRIES);
         const hash = typeof opts.activeHash === 'string' && HASH_KEY_RE.test(opts.activeHash) ? opts.activeHash : null;
         if (!hash) {
-            return {
-                nextLocalMap: cleanLocal,
-                nextSyncMap: cleanSync,
-                nextPendingMap: cleanPending,
-                writeLocal: false,
-                writeSync: false,
-                writePending: false,
-                clearLegacy: false,
-                activeBest: 0
-            };
+            return { nextLocalMap: cleanLocal, nextSyncMap: cleanSync, nextPendingMap: cleanPending, writeLocal: false, writeSync: false, writePending: false, clearLegacy: false, activeBest: 0 };
         }
-
         const cleanLegacy = sanitizePositiveScore(opts.legacyScore);
-        const cleanCandidate = sanitizePositiveScore(opts.candidateScore);
-        const day = sanitizeDay(opts.todayDay);
-
         const baseMerged = mergeBestScoreMaps(cleanLocal, cleanSync);
-        const ownPending = cleanPending[hash] || 0;
-        const anonPending = cleanPending._ || 0;
-        const existingEntry = baseMerged[hash] || null;
-        const existingScore = existingEntry ? existingEntry[0] : 0;
-        const bestForActive = Math.max(existingScore, ownPending, anonPending, cleanLegacy, cleanCandidate);
-
-        if (bestForActive > existingScore) {
-            baseMerged[hash] = [bestForActive, day];
-        }
-
+        const existingScore = baseMerged[hash] ? baseMerged[hash][0] : 0;
+        const bestForActive = Math.max(existingScore, cleanPending[hash] || 0, cleanPending._ || 0, cleanLegacy, sanitizePositiveScore(opts.candidateScore));
+        if (bestForActive > existingScore) baseMerged[hash] = [bestForActive, sanitizeDay(opts.todayDay)];
         const finalMap = pruneBestScoreMap(baseMerged, hash, MAX_SCORE_MAP_ENTRIES);
-
         const nextPendingMap = {};
-        const pKeys = Object.keys(cleanPending);
-        for (let i = 0; i < pKeys.length; i++) {
-            const k = pKeys[i];
-            if (k === hash || k === '_') continue;
-            nextPendingMap[k] = cleanPending[k];
+        for (const k of Object.keys(cleanPending)) {
+            if (k !== hash && k !== '_') nextPendingMap[k] = cleanPending[k];
         }
-
         return {
             nextLocalMap: finalMap,
             nextSyncMap: finalMap,
@@ -647,26 +569,13 @@
 
     function isPhoneTouchEnvironment(env) {
         if (!env || typeof env !== 'object') return false;
-        const coarse = env.coarsePointer === true;
-        const noHover = env.hoverNone === true;
         const hasTouch = typeof env.maxTouchPoints === 'number' && Number.isFinite(env.maxTouchPoints) && env.maxTouchPoints > 0;
-        const isSmallScreen = typeof env.shortSide === 'number' && Number.isFinite(env.shortSide) && env.shortSide > 0 && env.shortSide <= 600;
-        const isMobileUa = env.mobileUa === true;
-        return coarse && noHover && hasTouch && (isMobileUa || isSmallScreen);
+        const small = typeof env.shortSide === 'number' && Number.isFinite(env.shortSide) && env.shortSide > 0 && env.shortSide <= 600;
+        return env.coarsePointer === true && env.hoverNone === true && hasTouch && (env.mobileUa === true || small);
     }
 
     function classifyTouchZone(clientX, rectLeft, rectWidth) {
-        if (
-            typeof clientX !== 'number' ||
-            typeof rectLeft !== 'number' ||
-            typeof rectWidth !== 'number' ||
-            !Number.isFinite(clientX) ||
-            !Number.isFinite(rectLeft) ||
-            !Number.isFinite(rectWidth) ||
-            rectWidth <= 0
-        ) {
-            return 'jump';
-        }
+        if (!Number.isFinite(clientX) || !Number.isFinite(rectLeft) || !Number.isFinite(rectWidth) || rectWidth <= 0) return 'jump';
         return (clientX - rectLeft) / rectWidth < 0.5 ? 'duck' : 'jump';
     }
     // ── EE_PURE_HELPERS_END ──
@@ -796,24 +705,22 @@
         } catch (e) { return false; }
     }
 
+    function el(tag, cls, text) {
+        const n = document.createElement(tag);
+        if (cls) n.className = cls;
+        if (text !== undefined) n.textContent = text;
+        return n;
+    }
+
     function extractStudentIdDirect() {
         try {
             const emailEl = document.querySelector('#m_header_topbar .m-card-user__email, .m-topbar__user-profile .m-card-user__email, .m-card-user__email');
-            if (emailEl) {
-                const email = (emailEl.textContent || '').trim().toLowerCase();
-                if (email && email.includes('@')) return email;
-            }
+            const email = emailEl ? (emailEl.textContent || '').trim().toLowerCase() : '';
+            if (email.includes('@')) return email;
             const nameEl = document.querySelector('#m_header_topbar .m-topbar__username, .m-topbar__username, .m-topbar .username');
-            if (nameEl) {
-                const cleaned = (nameEl.textContent || '')
-                    .replace(/^(hello|hi|welcome)[,:\s]+/i, '')
-                    .replace(/\s+/g, ' ')
-                    .trim()
-                    .toLowerCase();
-                if (cleaned && cleaned !== 'student' && cleaned !== 'user') {
-                    const slug = cleaned.replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
-                    if (slug) return slug;
-                }
+            const cleaned = nameEl ? (nameEl.textContent || '').replace(/^(hello|hi|welcome)[,:\s]+/i, '').replace(/\s+/g, ' ').trim().toLowerCase() : '';
+            if (cleaned && cleaned !== 'student' && cleaned !== 'user') {
+                return cleaned.replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || null;
             }
         } catch (e) {}
         return null;
@@ -827,13 +734,8 @@
     function resolveActiveStudentHash() {
         if (!isAuthenticatedFlexPage()) return null;
         let rawId = null;
-        try {
-            if (typeof window.ffGetCurrentStudentId === 'function') {
-                rawId = window.ffGetCurrentStudentId();
-            }
-        } catch (e) {}
-        if (!rawId) rawId = extractStudentIdDirect();
-        const hash = hashStudentKey(rawId);
+        try { rawId = typeof window.ffGetCurrentStudentId === 'function' ? window.ffGetCurrentStudentId() : null; } catch (e) {}
+        const hash = hashStudentKey(rawId || extractStudentIdDirect());
         if (hash && safeStorageGet(window.localStorage, LAST_STUDENT_HASH_KEY) !== hash) {
             safeStorageSet(window.localStorage, LAST_STUDENT_HASH_KEY, hash);
         }
@@ -841,163 +743,90 @@
     }
 
     function handleStudentContextChange(newHash) {
-        if (newHash && _activeStudentHash && newHash !== _activeStudentHash) {
-            _syncGen += 1;
-            _activeStudentHash = newHash;
-            _bestScore = 0;
-            _bestLoaded = false;
-            _storageBusy = false;
-            _queuedSync = null;
-            if (_game && _game.state && _game.state.status !== 'playing') {
-                const st = _game.state;
-                st.best = 0;
-                st.initialBest = 0;
-                st.newBestAnnounced = false;
-                st.isNewBestFlash = false;
-                st.flashTimer = 0;
-                st.milestoneText = '';
-                updateHud(_game);
-            }
+        if (!newHash || !_activeStudentHash || newHash === _activeStudentHash) return;
+        _syncGen += 1;
+        _activeStudentHash = newHash;
+        _bestScore = 0;
+        _bestLoaded = false;
+        _storageBusy = false;
+        _queuedSync = null;
+        if (_game && _game.state && _game.state.status !== 'playing') {
+            Object.assign(_game.state, { best: 0, initialBest: 0, newBestAnnounced: false, isNewBestFlash: false, flashTimer: 0, milestoneText: '' });
+            updateHud(_game);
         }
     }
 
+    function computeOfflineBest(localMap, pendingMap, legacy, ownerHash) {
+        const owner = ownerHash || getLastKnownStudentHash();
+        return Math.max(owner && localMap[owner] ? localMap[owner][0] : 0, owner ? (pendingMap[owner] || 0) : 0, pendingMap._ || 0, legacy);
+    }
+
     function readBaselineFromMirrors(hash) {
-        const localMap = sanitizeScoreMap(readLocalJsonMirror(DINO_BEST_MAP_KEY));
-        const pendingMap = sanitizePendingMap(readLocalJsonMirror(DINO_PENDING_KEY), MAX_SCORE_MAP_ENTRIES);
-        const legacy = sanitizePositiveScore(safeStorageGet(window.localStorage, DINO_LEGACY_BEST_KEY));
-        if (hash) {
-            return Math.max(
-                localMap[hash] ? localMap[hash][0] : 0,
-                pendingMap[hash] || 0,
-                pendingMap._ || 0,
-                legacy
-            );
-        }
-        const owner = getLastKnownStudentHash();
-        return Math.max(
-            owner && localMap[owner] ? localMap[owner][0] : 0,
-            owner ? (pendingMap[owner] || 0) : 0,
-            pendingMap._ || 0,
-            legacy
+        return computeOfflineBest(
+            sanitizeScoreMap(readLocalJsonMirror(DINO_BEST_MAP_KEY)),
+            sanitizePendingMap(readLocalJsonMirror(DINO_PENDING_KEY), MAX_SCORE_MAP_ENTRIES),
+            sanitizePositiveScore(safeStorageGet(window.localStorage, DINO_LEGACY_BEST_KEY)),
+            hash
         );
     }
 
     function syncHigherBestScore(raw) {
         const clean = sanitizePositiveScore(raw);
         if (clean <= 0) return;
-        if (clean > _bestScore) {
-            _bestScore = clean;
-        }
-        if (_game && _game.state) {
-            const st = _game.state;
-            if (_bestScore > st.best) st.best = _bestScore;
-            if (_bestScore > st.initialBest && st.score < _bestScore) {
-                st.initialBest = _bestScore;
-                st.newBestAnnounced = false;
-                if (st.isNewBestFlash) {
-                    st.isNewBestFlash = false;
-                    if (st.pendingMilestone) {
-                        st.milestoneText = st.pendingMilestone;
-                        st.pendingMilestone = '';
-                        st.flashTimer = 60;
-                    } else {
-                        st.flashTimer = 0;
-                        st.milestoneText = '';
-                    }
-                }
+        if (clean > _bestScore) _bestScore = clean;
+        if (!_game || !_game.state) return;
+        const st = _game.state;
+        if (_bestScore > st.best) st.best = _bestScore;
+        if (_bestScore > st.initialBest && st.score < _bestScore) {
+            st.initialBest = _bestScore;
+            st.newBestAnnounced = false;
+            if (st.isNewBestFlash) {
+                st.isNewBestFlash = false;
+                st.milestoneText = st.pendingMilestone || '';
+                st.flashTimer = st.pendingMilestone ? 60 : 0;
+                st.pendingMilestone = '';
             }
-            updateHud(_game);
         }
+        updateHud(_game);
     }
 
-    function writeChromeAreaMap(areaObj, key, obj, removeIfEmpty) {
+    function chromeStorageWrite(areaObj, key, obj, removeIfEmpty) {
+        const ignoreErr = () => { if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.lastError) { /* ignore */ } };
         try {
             if (!areaObj) return;
-            if (removeIfEmpty && (!obj || Object.keys(obj).length === 0)) {
-                if (typeof areaObj.remove === 'function') {
-                    areaObj.remove(key, () => {
-                        if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.lastError) { /* ignore */ }
-                    });
-                }
-                return;
-            }
-            if (typeof areaObj.set === 'function') {
-                areaObj.set({ [key]: obj }, () => {
-                    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.lastError) { /* ignore */ }
-                });
-            }
-        } catch (e) {}
-    }
-
-    function removeChromeAreaKey(areaObj, key) {
-        try {
-            if (areaObj && typeof areaObj.remove === 'function') {
-                areaObj.remove(key, () => {
-                    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.lastError) { /* ignore */ }
-                });
+            if (obj === null || (removeIfEmpty && Object.keys(obj).length === 0)) {
+                if (typeof areaObj.remove === 'function') areaObj.remove(key, ignoreErr);
+            } else if (typeof areaObj.set === 'function') {
+                areaObj.set({ [key]: obj }, ignoreErr);
             }
         } catch (e) {}
     }
 
     function readLocalAndSyncParallel(localKeys, syncKeys, cb) {
-        let doneLocal = false;
-        let doneSync = false;
-        let finished = false;
-        let localData = {};
-        let syncData = {};
-        let syncAvailable = false;
-
+        let doneLocal = false, doneSync = false, finished = false, localData = {}, syncData = {}, syncAvailable = false;
         const finish = () => {
-            if (!finished && doneLocal && doneSync) {
-                finished = true;
-                cb({ localData, syncData, syncAvailable });
-            }
+            if (!finished && doneLocal && doneSync) { finished = true; cb({ localData, syncData, syncAvailable }); }
         };
-
-        const hasLocal = typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local && typeof chrome.storage.local.get === 'function';
-        const hasSync = typeof chrome !== 'undefined' && chrome.storage && chrome.storage.sync && typeof chrome.storage.sync.get === 'function';
-
-        if (!hasLocal) {
-            doneLocal = true;
-        } else {
+        const readArea = (area, keys, isSync) => {
+            if (!area || typeof area.get !== 'function') { if (isSync) doneSync = true; else doneLocal = true; return; }
             try {
-                chrome.storage.local.get(localKeys, (data) => {
+                area.get(keys, (data) => {
                     if (!(chrome.runtime && chrome.runtime.lastError) && data && typeof data === 'object') {
-                        localData = data;
+                        if (isSync) { syncData = data; syncAvailable = true; } else { localData = data; }
                     }
-                    doneLocal = true;
+                    if (isSync) doneSync = true; else doneLocal = true;
                     finish();
                 });
-            } catch (e) {
-                doneLocal = true;
-            }
-        }
-
-        if (!hasSync) {
-            doneSync = true;
-        } else {
-            try {
-                chrome.storage.sync.get(syncKeys, (data) => {
-                    if (!(chrome.runtime && chrome.runtime.lastError) && data && typeof data === 'object') {
-                        syncData = data;
-                        syncAvailable = true;
-                    }
-                    doneSync = true;
-                    finish();
-                });
-            } catch (e) {
-                doneSync = true;
-            }
-        }
-
+            } catch (e) { if (isSync) doneSync = true; else doneLocal = true; }
+        };
+        const store = typeof chrome !== 'undefined' && chrome.storage ? chrome.storage : null;
+        readArea(store && store.local, localKeys, false);
+        readArea(store && store.sync, syncKeys, true);
         finish();
     }
 
     function clearAuthRetryTimer() {
-        if (_authRetryTimer !== null) {
-            clearTimeout(_authRetryTimer);
-            _authRetryTimer = null;
-        }
+        if (_authRetryTimer !== null) { clearTimeout(_authRetryTimer); _authRetryTimer = null; }
     }
 
     function runAuthBestScoreSync(options) {
@@ -1005,19 +834,14 @@
         const hash = resolveActiveStudentHash();
         if (!hash) {
             if (isAuthenticatedFlexPage() && _authRetryTimer === null) {
-                _authRetryTimer = setTimeout(() => {
-                    _authRetryTimer = null;
-                    runAuthBestScoreSync();
-                }, 800);
+                _authRetryTimer = setTimeout(() => { _authRetryTimer = null; runAuthBestScoreSync(); }, 800);
             }
             if (typeof opts.onDone === 'function') opts.onDone(_bestScore);
             return;
         }
-
         clearAuthRetryTimer();
         handleStudentContextChange(hash);
         _activeStudentHash = hash;
-
         const mirrorBest = readBaselineFromMirrors(hash);
         if (mirrorBest > _bestScore) syncHigherBestScore(mirrorBest);
 
@@ -1034,12 +858,10 @@
                 return;
             }
         }
-
         // In-tab single-flight serialization queue prevents overlapping reads/writes from regressing scores
         if (_storageBusy) {
-            if (!_queuedSync) {
-                _queuedSync = { force: Boolean(opts.force), candidateScore: reqCandidate, callbacks: [] };
-            } else {
+            if (!_queuedSync) _queuedSync = { force: Boolean(opts.force), candidateScore: reqCandidate, callbacks: [] };
+            else {
                 if (opts.force) _queuedSync.force = true;
                 if (reqCandidate > _queuedSync.candidateScore) _queuedSync.candidateScore = reqCandidate;
             }
@@ -1049,97 +871,68 @@
 
         _storageBusy = true;
         const gen = _syncGen;
+        readLocalAndSyncParallel([DINO_BEST_MAP_KEY, DINO_PENDING_KEY, DINO_LEGACY_BEST_KEY], [DINO_BEST_MAP_KEY], ({ localData, syncData, syncAvailable }) => {
+            if (gen !== _syncGen) return;
+            const rawLocalMirror = readLocalJsonMirror(DINO_BEST_MAP_KEY);
+            const chromeLocalMap = sanitizeScoreMap(localData[DINO_BEST_MAP_KEY]);
+            const rawPendingMirror = readLocalJsonMirror(DINO_PENDING_KEY);
+            const chromePendingMap = sanitizePendingMap(localData[DINO_PENDING_KEY], MAX_SCORE_MAP_ENTRIES);
+            const legacyScore = Math.max(sanitizePositiveScore(localData[DINO_LEGACY_BEST_KEY]), sanitizePositiveScore(safeStorageGet(window.localStorage, DINO_LEGACY_BEST_KEY)));
+            const plan = planScopedBestScoreSync({
+                localMap: mergeBestScoreMaps(chromeLocalMap, rawLocalMirror),
+                syncMap: syncAvailable ? sanitizeScoreMap(syncData[DINO_BEST_MAP_KEY]) : {},
+                pendingMap: mergePendingMaps(chromePendingMap, rawPendingMirror),
+                legacyScore,
+                activeHash: hash,
+                candidateScore: Math.max(reqCandidate, _bestScore),
+                todayDay: getTodayDayNumber()
+            });
 
-        readLocalAndSyncParallel(
-            [DINO_BEST_MAP_KEY, DINO_PENDING_KEY, DINO_LEGACY_BEST_KEY],
-            [DINO_BEST_MAP_KEY],
-            ({ localData, syncData, syncAvailable }) => {
-                if (gen !== _syncGen) return;
-
-                const rawLocalMirror = readLocalJsonMirror(DINO_BEST_MAP_KEY);
-                const chromeLocalMap = sanitizeScoreMap(localData[DINO_BEST_MAP_KEY]);
-                const localMap = mergeBestScoreMaps(chromeLocalMap, rawLocalMirror);
-
-                const rawPendingMirror = readLocalJsonMirror(DINO_PENDING_KEY);
-                const chromePendingMap = sanitizePendingMap(localData[DINO_PENDING_KEY], MAX_SCORE_MAP_ENTRIES);
-                const pendingMap = mergePendingMaps(chromePendingMap, rawPendingMirror);
-
-                const legacyScore = Math.max(
-                    sanitizePositiveScore(localData[DINO_LEGACY_BEST_KEY]),
-                    sanitizePositiveScore(safeStorageGet(window.localStorage, DINO_LEGACY_BEST_KEY))
-                );
-                const syncMap = syncAvailable ? sanitizeScoreMap(syncData[DINO_BEST_MAP_KEY]) : {};
-                const liveCandidate = Math.max(reqCandidate, _bestScore);
-
-                const plan = planScopedBestScoreSync({
-                    localMap,
-                    syncMap,
-                    pendingMap,
-                    legacyScore,
-                    activeHash: hash,
-                    candidateScore: liveCandidate,
-                    todayDay: getTodayDayNumber()
-                });
-
-                const localArea = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) ? chrome.storage.local : null;
-                const syncArea = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.sync) ? chrome.storage.sync : null;
-
-                if (
-                    plan.writeLocal ||
-                    safeStorageGet(window.localStorage, DINO_BEST_MAP_KEY) === null ||
-                    !scoreMapsEqual(sanitizeScoreMap(rawLocalMirror), plan.nextLocalMap)
-                ) {
-                    writeLocalJsonMirror(DINO_BEST_MAP_KEY, plan.nextLocalMap, false);
-                }
-                if (!scoreMapsEqual(chromeLocalMap, plan.nextLocalMap)) {
-                    writeChromeAreaMap(localArea, DINO_BEST_MAP_KEY, plan.nextLocalMap, false);
-                }
-                if (syncAvailable && plan.writeSync) {
-                    writeChromeAreaMap(syncArea, DINO_BEST_MAP_KEY, plan.nextSyncMap, false);
-                }
-
-                if (
-                    plan.writePending ||
-                    !pendingMapsEqual(sanitizePendingMap(rawPendingMirror, MAX_SCORE_MAP_ENTRIES), plan.nextPendingMap)
-                ) {
-                    writeLocalJsonMirror(DINO_PENDING_KEY, plan.nextPendingMap, true);
-                }
-                if (!pendingMapsEqual(chromePendingMap, plan.nextPendingMap)) {
-                    writeChromeAreaMap(localArea, DINO_PENDING_KEY, plan.nextPendingMap, true);
-                }
-
-                if (plan.clearLegacy) {
-                    safeStorageRemove(window.localStorage, DINO_LEGACY_BEST_KEY);
-                    removeChromeAreaKey(localArea, DINO_LEGACY_BEST_KEY);
-                }
-
-                if (syncAvailable) {
-                    safeStorageSet(window.sessionStorage, SESSION_SYNCED_HASH_KEY, hash);
-                }
-
-                _bestLoaded = true;
-                if (plan.activeBest > _bestScore) {
-                    syncHigherBestScore(plan.activeBest);
-                }
-
-                _storageBusy = false;
-                if (typeof opts.onDone === 'function') opts.onDone(_bestScore);
-
-                if (!_storageBusy && _queuedSync) {
-                    const next = _queuedSync;
-                    _queuedSync = null;
-                    runAuthBestScoreSync({
-                        force: next.force,
-                        candidateScore: next.candidateScore,
-                        onDone: (finalScore) => {
-                            for (let i = 0; i < next.callbacks.length; i++) {
-                                next.callbacks[i](finalScore);
-                            }
-                        }
-                    });
-                }
+            const store = typeof chrome !== 'undefined' && chrome.storage ? chrome.storage : null;
+            if (plan.writeLocal || safeStorageGet(window.localStorage, DINO_BEST_MAP_KEY) === null || !scoreMapsEqual(rawLocalMirror, plan.nextLocalMap)) {
+                writeLocalJsonMirror(DINO_BEST_MAP_KEY, plan.nextLocalMap, false);
             }
-        );
+            if (!scoreMapsEqual(chromeLocalMap, plan.nextLocalMap)) chromeStorageWrite(store && store.local, DINO_BEST_MAP_KEY, plan.nextLocalMap, false);
+            if (syncAvailable && plan.writeSync) chromeStorageWrite(store && store.sync, DINO_BEST_MAP_KEY, plan.nextSyncMap, false);
+            if (plan.writePending || !pendingMapsEqual(rawPendingMirror, plan.nextPendingMap)) writeLocalJsonMirror(DINO_PENDING_KEY, plan.nextPendingMap, true);
+            if (!pendingMapsEqual(chromePendingMap, plan.nextPendingMap)) chromeStorageWrite(store && store.local, DINO_PENDING_KEY, plan.nextPendingMap, true);
+            if (plan.clearLegacy) {
+                safeStorageRemove(window.localStorage, DINO_LEGACY_BEST_KEY);
+                chromeStorageWrite(store && store.local, DINO_LEGACY_BEST_KEY, null, true);
+            }
+            if (syncAvailable) safeStorageSet(window.sessionStorage, SESSION_SYNCED_HASH_KEY, hash);
+            _bestLoaded = true;
+            if (plan.activeBest > _bestScore) syncHigherBestScore(plan.activeBest);
+            _storageBusy = false;
+            if (typeof opts.onDone === 'function') opts.onDone(_bestScore);
+            if (!_storageBusy && _queuedSync) {
+                const next = _queuedSync;
+                _queuedSync = null;
+                runAuthBestScoreSync({
+                    force: next.force,
+                    candidateScore: next.candidateScore,
+                    onDone: (s) => next.callbacks.forEach((fn) => fn(s))
+                });
+            }
+        });
+    }
+
+    function applyExternalScoreChange(key, rawVal, updateMirror) {
+        const targetHash = _activeStudentHash || getLastKnownStudentHash();
+        if (key === DINO_BEST_MAP_KEY) {
+            const map = sanitizeScoreMap(rawVal);
+            if (!targetHash || !map[targetHash]) return;
+            syncHigherBestScore(map[targetHash][0]);
+            if (updateMirror) {
+                const cur = sanitizeScoreMap(readLocalJsonMirror(DINO_BEST_MAP_KEY));
+                const merged = pruneBestScoreMap(mergeBestScoreMaps(cur, map), targetHash, MAX_SCORE_MAP_ENTRIES);
+                if (!scoreMapsEqual(cur, merged)) writeLocalJsonMirror(DINO_BEST_MAP_KEY, merged, false);
+            }
+        } else if (key === DINO_PENDING_KEY) {
+            const pMap = sanitizePendingMap(rawVal, MAX_SCORE_MAP_ENTRIES);
+            const candidate = Math.max(targetHash ? (pMap[targetHash] || 0) : 0, pMap._ || 0);
+            if (candidate > 0) syncHigherBestScore(candidate);
+        }
     }
 
     function bindBestScoreSyncListeners() {
@@ -1147,26 +940,10 @@
         _storageSyncBound = true;
         try {
             window.addEventListener('storage', (e) => {
-                if (!e) return;
-                if (e.key === DINO_BEST_MAP_KEY) {
-                    let parsed = null;
-                    try { parsed = e.newValue ? JSON.parse(e.newValue) : null; } catch (err) {}
-                    const map = sanitizeScoreMap(parsed);
-                    const targetHash = _activeStudentHash || getLastKnownStudentHash();
-                    if (targetHash && map[targetHash]) {
-                        syncHigherBestScore(map[targetHash][0]);
-                    }
-                } else if (e.key === DINO_PENDING_KEY) {
-                    let parsed = null;
-                    try { parsed = e.newValue ? JSON.parse(e.newValue) : null; } catch (err) {}
-                    const pMap = sanitizePendingMap(parsed, MAX_SCORE_MAP_ENTRIES);
-                    const targetHash = _activeStudentHash || getLastKnownStudentHash();
-                    const candidate = Math.max(
-                        targetHash ? (pMap[targetHash] || 0) : 0,
-                        pMap._ || 0
-                    );
-                    if (candidate > 0) syncHigherBestScore(candidate);
-                }
+                if (!e || (e.key !== DINO_BEST_MAP_KEY && e.key !== DINO_PENDING_KEY)) return;
+                let parsed = null;
+                try { parsed = e.newValue ? JSON.parse(e.newValue) : null; } catch (err) {}
+                applyExternalScoreChange(e.key, parsed, false);
             });
         } catch (e) {}
         try {
@@ -1174,25 +951,10 @@
                 chrome.storage.onChanged.addListener((changes, area) => {
                     if (!changes) return;
                     if ((area === 'local' || area === 'sync') && changes[DINO_BEST_MAP_KEY]) {
-                        const map = sanitizeScoreMap(changes[DINO_BEST_MAP_KEY].newValue);
-                        const targetHash = _activeStudentHash || getLastKnownStudentHash();
-                        if (targetHash && map[targetHash]) {
-                            syncHigherBestScore(map[targetHash][0]);
-                            const curMirror = sanitizeScoreMap(readLocalJsonMirror(DINO_BEST_MAP_KEY));
-                            const mergedMirror = pruneBestScoreMap(mergeBestScoreMaps(curMirror, map), targetHash, MAX_SCORE_MAP_ENTRIES);
-                            if (!scoreMapsEqual(curMirror, mergedMirror)) {
-                                writeLocalJsonMirror(DINO_BEST_MAP_KEY, mergedMirror, false);
-                            }
-                        }
+                        applyExternalScoreChange(DINO_BEST_MAP_KEY, changes[DINO_BEST_MAP_KEY].newValue, true);
                     }
                     if (area === 'local' && changes[DINO_PENDING_KEY]) {
-                        const pMap = sanitizePendingMap(changes[DINO_PENDING_KEY].newValue, MAX_SCORE_MAP_ENTRIES);
-                        const targetHash = _activeStudentHash || getLastKnownStudentHash();
-                        const candidate = Math.max(
-                            targetHash ? (pMap[targetHash] || 0) : 0,
-                            pMap._ || 0
-                        );
-                        if (candidate > 0) syncHigherBestScore(candidate);
+                        applyExternalScoreChange(DINO_PENDING_KEY, changes[DINO_PENDING_KEY].newValue, false);
                     }
                 });
             }
@@ -1201,13 +963,7 @@
 
     function loadBestScore(cb) {
         const hash = resolveActiveStudentHash();
-        if (hash) {
-            // Always bypass the sessionStorage gate when Campus Run mounts so sleep/resume updates are guaranteed
-            // (runAuthBestScoreSync handles student-switch reset and immediate mirror hydration synchronously)
-            runAuthBestScoreSync({ force: true, onDone: cb });
-            return;
-        }
-
+        if (hash) { runAuthBestScoreSync({ force: true, onDone: cb }); return; }
         // Logged-out / HTTP 503 page: local-only read (0 chrome.storage.sync calls)
         const mirrorBest = readBaselineFromMirrors(null);
         if (mirrorBest > _bestScore) syncHigherBestScore(mirrorBest);
@@ -1218,36 +974,15 @@
             if (val > _bestScore) syncHigherBestScore(val);
             if (typeof cb === 'function') cb(_bestScore);
         };
-
         try {
             if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local && typeof chrome.storage.local.get === 'function') {
                 chrome.storage.local.get([DINO_BEST_MAP_KEY, DINO_PENDING_KEY, DINO_LEGACY_BEST_KEY], (data) => {
                     if (gen !== _syncGen) return;
-                    if (chrome.runtime && chrome.runtime.lastError) {
-                        finishLocal(_bestScore);
-                        return;
-                    }
-                    const owner = getLastKnownStudentHash();
-                    const localMap = mergeBestScoreMaps(
-                        sanitizeScoreMap(data ? data[DINO_BEST_MAP_KEY] : null),
-                        readLocalJsonMirror(DINO_BEST_MAP_KEY)
-                    );
-                    const pendingMap = mergePendingMaps(
-                        sanitizePendingMap(data ? data[DINO_PENDING_KEY] : null, MAX_SCORE_MAP_ENTRIES),
-                        readLocalJsonMirror(DINO_PENDING_KEY)
-                    );
-                    const legacy = Math.max(
-                        sanitizePositiveScore(data ? data[DINO_LEGACY_BEST_KEY] : 0),
-                        sanitizePositiveScore(safeStorageGet(window.localStorage, DINO_LEGACY_BEST_KEY))
-                    );
-                    const best = Math.max(
-                        _bestScore,
-                        owner && localMap[owner] ? localMap[owner][0] : 0,
-                        owner ? (pendingMap[owner] || 0) : 0,
-                        pendingMap._ || 0,
-                        legacy
-                    );
-                    finishLocal(best);
+                    if (chrome.runtime && chrome.runtime.lastError) { finishLocal(_bestScore); return; }
+                    const localMap = mergeBestScoreMaps(data ? data[DINO_BEST_MAP_KEY] : null, readLocalJsonMirror(DINO_BEST_MAP_KEY));
+                    const pendingMap = mergePendingMaps(data ? data[DINO_PENDING_KEY] : null, readLocalJsonMirror(DINO_PENDING_KEY));
+                    const legacy = Math.max(sanitizePositiveScore(data ? data[DINO_LEGACY_BEST_KEY] : 0), sanitizePositiveScore(safeStorageGet(window.localStorage, DINO_LEGACY_BEST_KEY)));
+                    finishLocal(Math.max(_bestScore, computeOfflineBest(localMap, pendingMap, legacy, null)));
                 });
                 return;
             }
@@ -1258,42 +993,31 @@
     function saveBestScore(score) {
         const clean = sanitizePositiveScore(score);
         if (clean <= 0) return;
-
         const hash = resolveActiveStudentHash();
         if (hash) {
             handleStudentContextChange(hash);
             _activeStudentHash = hash;
-            if (clean > _bestScore) {
-                _bestScore = clean;
-            }
+            if (clean > _bestScore) _bestScore = clean;
             const curMirror = sanitizeScoreMap(readLocalJsonMirror(DINO_BEST_MAP_KEY));
-            const existing = curMirror[hash] ? curMirror[hash][0] : 0;
-            if (clean > existing) {
+            if (clean > (curMirror[hash] ? curMirror[hash][0] : 0)) {
                 curMirror[hash] = [clean, getTodayDayNumber()];
                 writeLocalJsonMirror(DINO_BEST_MAP_KEY, pruneBestScoreMap(curMirror, hash, MAX_SCORE_MAP_ENTRIES), false);
             }
             runAuthBestScoreSync({ force: true, candidateScore: clean });
             return;
         }
-
-        if (clean > _bestScore) {
-            _bestScore = clean;
-        }
-
+        if (clean > _bestScore) _bestScore = clean;
         // Logged-out / HTTP 503 page: tag with last known student hash (or '_') and keep strictly local (0 sync writes)
         const ownerKey = getLastKnownStudentHash() || '_';
         const nextMirror = mergePendingMaps(readLocalJsonMirror(DINO_PENDING_KEY), { [ownerKey]: clean });
         writeLocalJsonMirror(DINO_PENDING_KEY, nextMirror, false);
-
         try {
             if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local && typeof chrome.storage.local.get === 'function') {
                 chrome.storage.local.get([DINO_PENDING_KEY], (data) => {
                     if (chrome.runtime && chrome.runtime.lastError) return;
                     const stored = sanitizePendingMap(data ? data[DINO_PENDING_KEY] : null, MAX_SCORE_MAP_ENTRIES);
                     const merged = mergePendingMaps(stored, nextMirror);
-                    if (!pendingMapsEqual(stored, merged)) {
-                        writeChromeAreaMap(chrome.storage.local, DINO_PENDING_KEY, merged, false);
-                    }
+                    if (!pendingMapsEqual(stored, merged)) chromeStorageWrite(chrome.storage.local, DINO_PENDING_KEY, merged, false);
                 });
             }
         } catch (e) {}
@@ -1510,79 +1234,43 @@
     }
 
     function drawPixelBus(ctx, ox, oy, time, dark, ink, bg, accent, danger, muted) {
-        // Subtle glowing headlight beam shining left toward the runner (dark mode)
+        const r = (x, y, w, h, c) => { if (c) ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
         if (dark) {
-            ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
-            ctx.fillRect(ox - 32, oy + 19, 32, 7);
-            ctx.fillStyle = 'rgba(56, 189, 248, 0.07)';
-            ctx.fillRect(ox - 66, oy + 16, 34, 12);
+            r(ox - 32, oy + 19, 32, 7, 'rgba(56, 189, 248, 0.14)');
+            r(ox - 66, oy + 16, 34, 12, 'rgba(56, 189, 248, 0.07)');
         }
-
-        // Roof AC unit bump
-        ctx.fillStyle = ink;
-        ctx.fillRect(ox + 26, oy, 24, 4);
-        ctx.fillStyle = muted;
-        ctx.fillRect(ox + 29, oy + 1, 18, 2);
-
-        // Main chunky FAST-blue bus body (74x28, facing LEFT)
-        ctx.fillStyle = accent;
-        ctx.fillRect(ox + 3, oy + 4, 74, 26);
-        // Cream roof trim
-        ctx.fillStyle = ink;
-        ctx.fillRect(ox + 3, oy + 4, 74, 3);
-        // Front destination header strip
-        ctx.fillStyle = bg;
-        ctx.fillRect(ox + 4, oy + 8, 12, 3);
-        ctx.fillStyle = dark ? '#FDE68A' : accent;
-        ctx.fillRect(ox + 6, oy + 9, 8, 1);
-
-        // Front windshield + 3 large passenger windows
-        ctx.fillStyle = bg;
-        ctx.fillRect(ox + 3, oy + 12, 12, 10);
-        ctx.fillRect(ox + 20, oy + 10, 14, 10);
-        ctx.fillRect(ox + 38, oy + 10, 14, 10);
-        ctx.fillRect(ox + 56, oy + 10, 14, 10);
-        // Subtle window glare pixels
-        ctx.fillStyle = muted;
+        r(ox + 26, oy, 24, 4, ink);
+        r(ox + 29, oy + 1, 18, 2, muted);
+        r(ox + 3, oy + 4, 74, 26, accent);
+        r(ox + 3, oy + 4, 74, 3, ink);
+        r(ox + 4, oy + 8, 12, 3, bg);
+        r(ox + 6, oy + 9, 8, 1, dark ? '#FDE68A' : accent);
+        r(ox + 3, oy + 12, 12, 10, bg);
+        r(ox + 20, oy + 10, 14, 10);
+        r(ox + 38, oy + 10, 14, 10);
+        r(ox + 56, oy + 10, 14, 10);
         ctx.globalAlpha = 0.35;
-        ctx.fillRect(ox + 5, oy + 13, 3, 6);
-        ctx.fillRect(ox + 22, oy + 11, 3, 5);
-        ctx.fillRect(ox + 40, oy + 11, 3, 5);
-        ctx.fillRect(ox + 58, oy + 11, 3, 5);
+        r(ox + 5, oy + 13, 3, 6, muted);
+        r(ox + 22, oy + 11, 3, 5);
+        r(ox + 40, oy + 11, 3, 5);
+        r(ox + 58, oy + 11, 3, 5);
         ctx.globalAlpha = 1;
-
-        // Cream mid-body livery stripe
-        ctx.fillStyle = ink;
-        ctx.fillRect(ox + 17, oy + 23, 59, 3);
-
-        // Front headlight + red bumper + rear tail-light
-        ctx.fillStyle = dark ? '#FDE68A' : ink;
-        ctx.fillRect(ox, oy + 21, 4, 4);
-        ctx.fillStyle = danger;
-        ctx.fillRect(ox, oy + 26, 7, 4);
-        ctx.fillRect(ox + 75, oy + 22, 3, 5);
-
-        // Big chunky spinning pixel wheels (12x12 sitting flush on ground)
+        r(ox + 17, oy + 23, 59, 3, ink);
+        r(ox, oy + 21, 4, 4, dark ? '#FDE68A' : ink);
+        r(ox, oy + 26, 7, 4, danger);
+        r(ox + 75, oy + 22, 3, 5);
         const spoke = Math.floor(time / 3) % 2 === 0 ? 0 : 3;
-        const wheelXs = [ox + 14, ox + 55];
-        for (let i = 0; i < wheelXs.length; i++) {
-            const wx = wheelXs[i];
+        for (const wx of [ox + 14, ox + 55]) {
             const wy = oy + 26;
-            ctx.fillStyle = bg;
-            ctx.fillRect(wx - 2, wy - 2, 16, 12); // wheel arch cutout
-            ctx.fillStyle = ink;
-            ctx.fillRect(wx, wy, 12, 12);
-            ctx.fillStyle = bg;
-            ctx.fillRect(wx + 3 + spoke, wy + 3, 3, 3);
-            ctx.fillRect(wx + 6 - spoke, wy + 6, 3, 3);
+            r(wx - 2, wy - 2, 16, 12, bg);
+            r(wx, wy, 12, 12, ink);
+            r(wx + 3 + spoke, wy + 3, 3, 3, bg);
+            r(wx + 6 - spoke, wy + 6, 3, 3);
         }
-
-        // Animated exhaust puffs trailing behind rear (right side)
         const puffOff = Math.round((time * 1.8) % 18);
         ctx.globalAlpha = 0.45;
-        ctx.fillStyle = muted;
-        ctx.fillRect(ox + 80 + puffOff, oy + 23 - Math.floor(puffOff / 4), 5, 5);
-        ctx.fillRect(ox + 88 + puffOff, oy + 18 - Math.floor(puffOff / 3), 4, 4);
+        r(ox + 80 + puffOff, oy + 23 - Math.floor(puffOff / 4), 5, 5, muted);
+        r(ox + 88 + puffOff, oy + 18 - Math.floor(puffOff / 3), 4, 4);
         ctx.globalAlpha = 1;
     }
 
@@ -1643,169 +1331,126 @@
         const muted = dark ? '#64748B' : '#94A3B8';
         const subtle = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(100, 116, 139, 0.16)';
         const pal = { '1': ink, '2': accent, '3': danger, '4': bg, '5': muted };
+        const r = (x, y, w, h, c) => { if (c) ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
 
         ctx.imageSmoothingEnabled = false;
         ctx.clearRect(0, 0, vw, vh);
 
-        // Atmosphere: moon + stars in Dark, drifting pixel clouds in Light
         if (dark) {
-            ctx.fillStyle = subtle;
-            ctx.fillRect(Math.round(vw * 0.14), 38, 3, 3);
-            ctx.fillRect(Math.round(vw * 0.34), 30, 2, 2);
-            ctx.fillRect(Math.round(vw * 0.56), 46, 3, 3);
-            ctx.fillRect(Math.round(vw * 0.80), 34, 2, 2);
+            r(Math.round(vw * 0.14), 38, 3, 3, subtle);
+            r(Math.round(vw * 0.34), 30, 2, 2);
+            r(Math.round(vw * 0.56), 46, 3, 3);
+            r(Math.round(vw * 0.80), 34, 2, 2);
             const mx = Math.round(vw * 0.72);
             ctx.fillStyle = muted;
-            ctx.beginPath();
-            ctx.arc(mx, 48, 10, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.beginPath(); ctx.arc(mx, 48, 10, 0, Math.PI * 2); ctx.fill();
             ctx.fillStyle = bg;
-            ctx.beginPath();
-            ctx.arc(mx + 4, 45, 9, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.beginPath(); ctx.arc(mx + 4, 45, 9, 0, Math.PI * 2); ctx.fill();
         } else {
             ctx.fillStyle = subtle;
-            const cOff = Math.round((st.distance * 0.14) % 240);
-            for (let cx = -cOff; cx < vw + 240; cx += 240) {
-                ctx.fillRect(cx + 30, 44, 30, 5);
-                ctx.fillRect(cx + 38, 39, 14, 5);
-                ctx.fillRect(cx + 145, 58, 26, 4);
-                ctx.fillRect(cx + 151, 54, 14, 4);
+            for (let cx = -Math.round((st.distance * 0.14) % 240); cx < vw + 240; cx += 240) {
+                r(cx + 30, 44, 30, 5); r(cx + 38, 39, 14, 5);
+                r(cx + 145, 58, 26, 4); r(cx + 151, 54, 14, 4);
             }
         }
 
-        // Subtle scrolling FAST Campus silhouette (arched main block)
-        const bOff = Math.round((st.distance * 0.12) % 260);
-        for (let bx = -bOff; bx < vw + 260; bx += 260) {
-            ctx.fillStyle = subtle;
-            ctx.fillRect(bx + 20, groundY - 34, 70, 34);
-            ctx.fillRect(bx + 44, groundY - 48, 22, 14);
-            ctx.fillRect(bx + 120, groundY - 26, 48, 26);
-            ctx.fillStyle = bg;
-            ctx.fillRect(bx + 49, groundY - 18, 12, 18);
+        for (let bx = -Math.round((st.distance * 0.12) % 260); bx < vw + 260; bx += 260) {
+            r(bx + 20, groundY - 34, 70, 34, subtle);
+            r(bx + 44, groundY - 48, 22, 14);
+            r(bx + 120, groundY - 26, 48, 26);
+            r(bx + 49, groundY - 18, 12, 18, bg);
         }
 
-        // Crisp pixel horizon + scrolling pebbles
-        ctx.fillStyle = ink;
         ctx.globalAlpha = dark ? 0.55 : 0.45;
-        ctx.fillRect(0, groundY, vw, 2);
-        const off = Math.round(st.distance % 96);
-        for (let x = -off; x < vw; x += 48) {
-            ctx.fillRect(x + 8, groundY + 7, 8, 2);
-            ctx.fillRect(x + 28, groundY + 11, 4, 2);
+        r(0, groundY, vw, 2, ink);
+        for (let x = -Math.round(st.distance % 96); x < vw; x += 48) {
+            r(x + 8, groundY + 7, 8, 2);
+            r(x + 28, groundY + 11, 4, 2);
         }
         ctx.globalAlpha = 1;
 
-        // Dust particles
         if (Array.isArray(st.particles)) {
-            for (let i = 0; i < st.particles.length; i++) {
-                const p = st.particles[i];
+            ctx.fillStyle = muted;
+            for (const p of st.particles) {
                 ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
-                ctx.fillStyle = muted;
                 ctx.fillRect(Math.round(p.x), Math.round(groundY - p.yOff), 3, 3);
             }
             ctx.globalAlpha = 1;
         }
 
-        // Obstacles (pure crisp silhouettes, ZERO canvas text)
-        for (let i = 0; i < st.obstacles.length; i++) {
-            const o = st.obstacles[i];
-            const ox = Math.round(o.x);
-            const oy = Math.round(groundY - (o.aboveGround || 0) - o.h);
-            if (o.kind === 'aerial') {
-                const grid = Math.floor(st.time / 8) % 2 === 0 ? PIX_POP_QUIZ_A : PIX_POP_QUIZ_B;
-                drawBitmap(ctx, grid, ox, oy, 3, pal);
-            } else if (o.kind === 'fgrade') {
-                drawBitmap(ctx, PIX_RED_F, ox, oy, 3, pal);
-            } else if (o.kind === 'teacher') {
-                drawBitmap(ctx, PIX_TEACHER, ox, groundY - 54, 3, pal);
-            } else if (o.kind === 'bus') {
-                drawPixelBus(ctx, ox, oy, st.time, dark, ink, bg, accent, danger, muted);
-            } else if (o.kind === 'server') {
-                ctx.fillStyle = ink;
-                ctx.fillRect(ox, oy, o.w, o.h);
+        for (const o of st.obstacles) {
+            const ox = Math.round(o.x), oy = Math.round(groundY - (o.aboveGround || 0) - o.h);
+            if (o.kind === 'aerial') drawBitmap(ctx, Math.floor(st.time / 8) % 2 === 0 ? PIX_POP_QUIZ_A : PIX_POP_QUIZ_B, ox, oy, 3, pal);
+            else if (o.kind === 'fgrade') drawBitmap(ctx, PIX_RED_F, ox, oy, 3, pal);
+            else if (o.kind === 'teacher') drawBitmap(ctx, PIX_TEACHER, ox, groundY - 54, 3, pal);
+            else if (o.kind === 'bus') drawPixelBus(ctx, ox, oy, st.time, dark, ink, bg, accent, danger, muted);
+            else if (o.kind === 'server') {
+                r(ox, oy, o.w, o.h, ink);
                 ctx.fillStyle = bg;
-                for (let sy = oy + 6; sy < groundY - 6; sy += 9) {
-                    ctx.fillRect(ox + 4, sy, o.w - 8, 3);
-                }
-                ctx.fillStyle = Math.floor(st.time / 10) % 2 === 0 ? danger : accent;
-                ctx.fillRect(ox + 4, oy + 3, 4, 4);
+                for (let sy = oy + 6; sy < groundY - 6; sy += 9) r(ox + 4, sy, o.w - 8, 3);
+                r(ox + 4, oy + 3, 4, 4, Math.floor(st.time / 10) % 2 === 0 ? danger : accent);
                 const puffY = oy - 6 - Math.round((st.time * 1.4) % 14);
                 ctx.globalAlpha = 0.5;
-                ctx.fillStyle = muted;
-                ctx.fillRect(ox + 12, puffY, 5, 5);
-                ctx.fillRect(ox + 18, puffY - 6, 4, 4);
+                r(ox + 12, puffY, 5, 5, muted); r(ox + 18, puffY - 6, 4, 4);
                 ctx.globalAlpha = 1;
             } else if (o.kind === 'gate') {
-                ctx.fillStyle = ink;
-                ctx.fillRect(ox + 2, oy + 6, 5, o.h - 6);
-                ctx.fillRect(ox + o.w - 7, oy + 6, 5, o.h - 6);
-                ctx.fillStyle = danger;
-                ctx.fillRect(ox, oy + 2, o.w, 8);
-                ctx.fillRect(ox, oy + 14, o.w, 6);
+                r(ox + 2, oy + 6, 5, o.h - 6, ink); r(ox + o.w - 7, oy + 6, 5, o.h - 6);
+                r(ox, oy + 2, o.w, 8, danger); r(ox, oy + 14, o.w, 6);
                 ctx.fillStyle = bg;
-                for (let sx = ox + 4; sx < ox + o.w - 4; sx += 10) {
-                    ctx.fillRect(sx, oy + 2, 4, 8);
-                }
+                for (let sx = ox + 4; sx < ox + o.w - 4; sx += 10) r(sx, oy + 2, 4, 8);
             } else {
-                // Segfault CRT monitor with bold red X
-                ctx.fillStyle = ink;
-                ctx.fillRect(ox + 2, oy, o.w - 4, o.h - 6);
-                ctx.fillRect(ox + 10, groundY - 6, o.w - 20, 6);
-                ctx.fillStyle = bg;
-                ctx.fillRect(ox + 6, oy + 4, o.w - 12, o.h - 14);
-                ctx.fillStyle = danger;
-                ctx.fillRect(ox + 11, oy + 7, 3, 3);
-                ctx.fillRect(ox + 17, oy + 7, 3, 3);
-                ctx.fillRect(ox + 14, oy + 10, 3, 3);
-                ctx.fillRect(ox + 11, oy + 13, 3, 3);
-                ctx.fillRect(ox + 17, oy + 13, 3, 3);
+                r(ox + 2, oy, o.w - 4, o.h - 6, ink); r(ox + 10, groundY - 6, o.w - 20, 6);
+                r(ox + 6, oy + 4, o.w - 12, o.h - 14, bg);
+                r(ox + 11, oy + 7, 3, 3, danger); r(ox + 17, oy + 7, 3, 3);
+                r(ox + 14, oy + 10, 3, 3);
+                r(ox + 11, oy + 13, 3, 3); r(ox + 17, oy + 13, 3, 3);
             }
         }
 
-        // Player: FASTian student (hoodie, backpack, blue lanyard)
         if (st.ducking && st.onGround) {
             drawBitmap(ctx, FASTIAN_DUCK, DINO_PLAYER_X - 2, groundY - 21, 3, pal);
         } else {
-            const frame = st.status === 'playing' && st.onGround
-                ? (Math.floor(st.time / 5) % 2 === 0 ? FASTIAN_RUN_A : FASTIAN_RUN_B)
-                : FASTIAN_RUN_A;
+            const frame = st.status === 'playing' && st.onGround ? (Math.floor(st.time / 5) % 2 === 0 ? FASTIAN_RUN_A : FASTIAN_RUN_B) : FASTIAN_RUN_A;
             drawBitmap(ctx, frame, DINO_PLAYER_X - 4, Math.round(groundY - st.yOffset - 36), 3, pal);
         }
-        if (st.status === 'over') {
-            ctx.fillStyle = danger;
-            ctx.fillRect(DINO_PLAYER_X + 5, Math.round(groundY - st.yOffset - 30), 14, 3);
-        }
+        if (st.status === 'over') r(DINO_PLAYER_X + 5, Math.round(groundY - st.yOffset - 30), 14, 3, danger);
     }
 
     function updateHud(game) {
         if (!game || !game.state) return;
         const st = game.state;
+        const c = game.hudCache || (game.hudCache = {});
+        const isGold = Boolean(st.isNewBestFlash && st.flashTimer > 0);
+        const flashing = !isGold && st.flashTimer > 0 && Math.floor(st.flashTimer / 4) % 2 === 0;
+        const hiText = `HI ${String(st.best).padStart(5, '0')}`;
+        const scoreText = String(st.score).padStart(5, '0');
+        const mText = st.flashTimer > 0 && st.milestoneText ? st.milestoneText : '';
+
         if (game.hiEl && game.hiEl.isConnected) {
-            game.hiEl.textContent = `HI ${String(st.best).padStart(5, '0')}`;
-            game.hiEl.classList.toggle('ff-ee-hud-gold', Boolean(st.isNewBestFlash && st.flashTimer > 0));
+            if (c.hi !== hiText) { game.hiEl.textContent = hiText; c.hi = hiText; }
+            if (c.hiGold !== isGold) { game.hiEl.classList.toggle('ff-ee-hud-gold', isGold); c.hiGold = isGold; }
         }
         if (game.scoreEl && game.scoreEl.isConnected) {
-            game.scoreEl.textContent = String(st.score).padStart(5, '0');
-            const isGold = Boolean(st.isNewBestFlash && st.flashTimer > 0);
-            const flashing = st.flashTimer > 0 && Math.floor(st.flashTimer / 4) % 2 === 0;
-            game.scoreEl.classList.toggle('ff-ee-hud-flash', flashing && !isGold);
-            game.scoreEl.classList.toggle('ff-ee-hud-gold', isGold);
+            if (c.score !== scoreText) { game.scoreEl.textContent = scoreText; c.score = scoreText; }
+            if (c.flash !== flashing) { game.scoreEl.classList.toggle('ff-ee-hud-flash', flashing); c.flash = flashing; }
+            if (c.scoreGold !== isGold) { game.scoreEl.classList.toggle('ff-ee-hud-gold', isGold); c.scoreGold = isGold; }
         }
         if (game.milestoneEl && game.milestoneEl.isConnected) {
-            if (st.flashTimer > 0 && st.milestoneText) {
-                game.milestoneEl.textContent = st.milestoneText;
-                game.milestoneEl.classList.toggle('ff-ee-milestone--gold', Boolean(st.isNewBestFlash));
-                game.milestoneEl.hidden = false;
-            } else {
-                game.milestoneEl.hidden = true;
-                game.milestoneEl.classList.remove('ff-ee-milestone--gold');
+            const mGold = Boolean(mText && st.isNewBestFlash);
+            if (c.mText !== mText) {
+                game.milestoneEl.hidden = !mText;
+                if (mText) game.milestoneEl.textContent = mText;
+                c.mText = mText;
             }
+            if (c.mGold !== mGold) { game.milestoneEl.classList.toggle('ff-ee-milestone--gold', mGold); c.mGold = mGold; }
         }
-        if (game.touchZonesEl && game.touchZonesEl.isConnected) {
-            game.touchZonesEl.hidden = (st.status !== 'idle');
+        if (game.touchZonesEl && game.touchZonesEl.isConnected && c.zoneStatus !== st.status) {
+            game.touchZonesEl.hidden = st.status !== 'idle';
+            c.zoneStatus = st.status;
         }
-        if (game.overlayEl && game.overlayEl.isConnected) {
+        if (game.overlayEl && game.overlayEl.isConnected && (c.status !== st.status || (st.status === 'over' && c.hitKind !== st.lastHitKind))) {
+            c.status = st.status;
+            c.hitKind = st.lastHitKind;
             if (st.status === 'playing') {
                 game.overlayEl.hidden = true;
             } else {
@@ -1816,14 +1461,10 @@
                     game.stampEl.textContent = info.stamp;
                     game.msgEl.textContent = info.roast;
                     game.retryEl.textContent = game.isPhone ? 'tap anywhere to retry' : 'press [space] or tap to retry';
-                } else if (st.status === 'paused') {
-                    game.stampEl.hidden = true;
-                    game.msgEl.textContent = 'Paused';
-                    game.retryEl.textContent = game.isPhone ? 'tap anywhere to resume' : 'press [space] or tap to resume';
                 } else {
                     game.stampEl.hidden = true;
-                    game.msgEl.textContent = game.isPhone ? 'Tap to Run' : 'Press Space or Tap to Run';
-                    game.retryEl.textContent = 'dodge the point bus, strict teacher & pop quizzes';
+                    game.msgEl.textContent = st.status === 'paused' ? 'Paused' : (game.isPhone ? 'Tap to Run' : 'Press Space or Tap to Run');
+                    game.retryEl.textContent = st.status === 'paused' ? (game.isPhone ? 'tap anywhere to resume' : 'press [space] or tap to resume') : 'dodge the point bus, strict teacher & pop quizzes';
                 }
             }
         }
@@ -1967,107 +1608,57 @@
         if (!container) return null;
         const options = opts || {};
 
-        const shell = document.createElement('div');
-        shell.className = 'ff-ee-game-shell';
+        const shell = el('div', 'ff-ee-game-shell');
         shell.tabIndex = -1;
 
         if (typeof options.onHide === 'function') {
-            const hideBtn = document.createElement('button');
+            const hideBtn = el('button', 'ff-ee-hide-btn', '\u00D7 hide');
             hideBtn.type = 'button';
-            hideBtn.className = 'ff-ee-hide-btn';
             hideBtn.setAttribute('aria-label', 'Hide runner');
-            hideBtn.textContent = '\u00D7 hide';
-            hideBtn.addEventListener('click', () => {
-                stopGame();
-                options.onHide();
-            });
+            hideBtn.addEventListener('click', () => { stopGame(); options.onHide(); });
             shell.appendChild(hideBtn);
         }
 
         const isPhone = isPhoneTouchDevice();
-
-        const viewport = document.createElement('div');
-        viewport.className = 'ff-ee-viewport';
-        if (isPhone) {
-            viewport.classList.add('ff-ee-phone-zones');
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.className = 'ff-ee-canvas';
+        const viewport = el('div', isPhone ? 'ff-ee-viewport ff-ee-phone-zones' : 'ff-ee-viewport');
+        const canvas = el('canvas', 'ff-ee-canvas');
         canvas.setAttribute('aria-label', 'FASTian Sprint mini-game canvas');
         canvas.setAttribute('role', 'img');
 
         let touchZonesEl = null;
         if (isPhone) {
-            touchZonesEl = document.createElement('div');
-            touchZonesEl.className = 'ff-ee-touch-zones';
+            touchZonesEl = el('div', 'ff-ee-touch-zones');
             touchZonesEl.setAttribute('aria-hidden', 'true');
-
-            const duckZone = document.createElement('div');
-            duckZone.className = 'ff-ee-zone ff-ee-zone--duck';
-            const duckLabel = document.createElement('span');
-            duckLabel.className = 'ff-ee-zone-label';
-            duckLabel.textContent = '\u2193 HOLD DUCK';
-            duckZone.appendChild(duckLabel);
-
-            const jumpZone = document.createElement('div');
-            jumpZone.className = 'ff-ee-zone ff-ee-zone--jump';
-            const jumpLabel = document.createElement('span');
-            jumpLabel.className = 'ff-ee-zone-label';
-            jumpLabel.textContent = '\u2191 TAP/HOLD JUMP';
-            jumpZone.appendChild(jumpLabel);
-
-            touchZonesEl.appendChild(duckZone);
-            touchZonesEl.appendChild(jumpZone);
+            const duckZone = el('div', 'ff-ee-zone ff-ee-zone--duck');
+            const jumpZone = el('div', 'ff-ee-zone ff-ee-zone--jump');
+            duckZone.appendChild(el('span', 'ff-ee-zone-label', '\u2193 HOLD DUCK'));
+            jumpZone.appendChild(el('span', 'ff-ee-zone-label', '\u2191 TAP/HOLD JUMP'));
+            touchZonesEl.append(duckZone, jumpZone);
         }
 
-        const hud = document.createElement('div');
-        hud.className = 'ff-ee-hud';
-        const tag = document.createElement('span');
-        tag.className = 'ff-ee-hud-tag';
-        tag.textContent = 'FAST-NUCES \u00B7 CAMPUS RUN';
-        const scores = document.createElement('span');
-        scores.className = 'ff-ee-hud-scores';
-        const hiEl = document.createElement('span');
-        hiEl.className = 'ff-ee-hud-hi';
-        const scoreEl = document.createElement('span');
-        scoreEl.className = 'ff-ee-hud-score';
-        scores.appendChild(hiEl);
-        scores.appendChild(scoreEl);
-        hud.appendChild(tag);
-        hud.appendChild(scores);
+        const hud = el('div', 'ff-ee-hud');
+        const scores = el('span', 'ff-ee-hud-scores');
+        const hiEl = el('span', 'ff-ee-hud-hi');
+        const scoreEl = el('span', 'ff-ee-hud-score');
+        scores.append(hiEl, scoreEl);
+        hud.append(el('span', 'ff-ee-hud-tag', 'FAST-NUCES \u00B7 CAMPUS RUN'), scores);
 
-        const milestoneEl = document.createElement('div');
-        milestoneEl.className = 'ff-ee-milestone';
+        const milestoneEl = el('div', 'ff-ee-milestone');
         milestoneEl.hidden = true;
 
-        const overlayEl = document.createElement('div');
-        overlayEl.className = 'ff-ee-overlay';
-        const stampEl = document.createElement('div');
-        stampEl.className = 'ff-ee-stamp';
+        const overlayEl = el('div', 'ff-ee-overlay');
+        const stampEl = el('div', 'ff-ee-stamp');
         stampEl.hidden = true;
-        const msgEl = document.createElement('div');
-        msgEl.className = 'ff-ee-overlay-msg';
-        const retryEl = document.createElement('div');
-        retryEl.className = 'ff-ee-overlay-sub';
-        overlayEl.appendChild(stampEl);
-        overlayEl.appendChild(msgEl);
-        overlayEl.appendChild(retryEl);
+        const msgEl = el('div', 'ff-ee-overlay-msg');
+        const retryEl = el('div', 'ff-ee-overlay-sub');
+        overlayEl.append(stampEl, msgEl, retryEl);
 
         viewport.appendChild(canvas);
-        if (touchZonesEl) {
-            viewport.appendChild(touchZonesEl);
-        }
-        viewport.appendChild(hud);
-        viewport.appendChild(milestoneEl);
-        viewport.appendChild(overlayEl);
+        if (touchZonesEl) viewport.appendChild(touchZonesEl);
+        viewport.append(hud, milestoneEl, overlayEl);
 
-        const hint = document.createElement('div');
-        hint.className = 'ff-ee-hint';
-        hint.textContent = isPhone ? 'Hold left to duck \u00B7 Tap/hold right to jump' : 'Space / \u2191 jump \u00B7 \u2193 duck';
-
-        shell.appendChild(viewport);
-        shell.appendChild(hint);
+        const hint = el('div', 'ff-ee-hint', isPhone ? 'Hold left to duck \u00B7 Tap/hold right to jump' : 'Space / \u2191 jump \u00B7 \u2193 duck');
+        shell.append(viewport, hint);
         container.appendChild(shell);
 
         const ctx = canvas.getContext ? canvas.getContext('2d') : null;
@@ -2077,39 +1668,17 @@
         }
 
         const game = {
-            shell,
-            viewport,
-            canvas,
-            ctx,
-            isPhone,
-            touchZonesEl,
+            shell, viewport, canvas, ctx, isPhone, touchZonesEl,
             activeDuckPointers: new Set(),
             activeJumpPointers: new Set(),
-            hiEl,
-            scoreEl,
-            milestoneEl,
-            overlayEl,
-            stampEl,
-            msgEl,
-            retryEl,
-            vw: 640,
-            vh: 232,
-            groundY: 196,
+            hiEl, scoreEl, milestoneEl, overlayEl, stampEl, msgEl, retryEl,
+            hudCache: {},
+            vw: 640, vh: 232, groundY: 196,
             state: createDinoState(_bestScore),
-            rafId: null,
-            lastTs: 0,
-            engaged: false,
-            resizeObserver: null,
-            onResize: null,
-            onKeyDown: null,
-            onKeyUp: null,
-            onPointerUp: null,
-            onPointerCancel: null,
-            onBlur: null,
-            onVisibility: null,
-            onTheme: null,
-            onDocPointerDown: null,
-            onFocusIn: null
+            rafId: null, lastTs: 0, engaged: false, resizeObserver: null,
+            onResize: null, onKeyDown: null, onKeyUp: null, onPointerUp: null,
+            onPointerCancel: null, onBlur: null, onVisibility: null, onTheme: null,
+            onDocPointerDown: null, onFocusIn: null
         };
         _game = game;
 
@@ -2286,16 +1855,10 @@
         runAuthBestScoreSync();
         if (emptyEl.querySelector('.ff-ee-empty-trigger')) return;
 
-        const holder = document.createElement('div');
-        holder.className = 'ff-ee-empty-trigger';
-
-        const openLink = document.createElement('button');
+        const holder = el('div', 'ff-ee-empty-trigger');
+        const openLink = el('button', 'ff-ee-play-link', 'Play while you wait');
         openLink.type = 'button';
-        openLink.className = 'ff-ee-play-link';
-        openLink.textContent = 'Play while you wait';
-
-        const gameSlot = document.createElement('div');
-        gameSlot.className = 'ff-ee-empty-slot';
+        const gameSlot = el('div', 'ff-ee-empty-slot');
 
         const openGame = () => {
             if (_game && gameSlot.contains(_game.shell)) return;
@@ -2372,65 +1935,32 @@
 
         document.documentElement.classList.remove('ff-veil-native');
 
-        const card = document.createElement('div');
+        const card = el('div', 'ff-ee-server-down');
         card.id = 'ff-ee-server-down';
-        card.className = 'ff-ee-server-down';
-
-        const inner = document.createElement('div');
-        inner.className = 'ff-ee-server-card';
-
-        const badge = document.createElement('div');
-        badge.className = 'ff-ee-server-badge';
-        badge.textContent = `${result.badge} \u00B7 Flex Server Down`;
-
-        const heading = document.createElement('h1');
-        heading.className = 'ff-ee-server-title';
-        heading.textContent = 'FlexStudent is taking a nap right now';
-
-        const sub = document.createElement('p');
-        sub.className = 'ff-ee-server-desc';
-        sub.textContent = 'The portal returned a server error. Play a quick round of FASTian Sprint while waiting, and retry anytime.';
-
-        const btnRow = document.createElement('div');
-        btnRow.className = 'ff-ee-server-actions';
-
-        const retryBtn = document.createElement('button');
+        const inner = el('div', 'ff-ee-server-card');
+        const btnRow = el('div', 'ff-ee-server-actions');
+        const retryBtn = el('button', 'ff-ee-retry-btn', '\u21BB Retry Flex');
         retryBtn.type = 'button';
-        retryBtn.className = 'ff-ee-retry-btn';
-        retryBtn.textContent = '\u21BB Retry Flex';
         retryBtn.addEventListener('click', () => location.reload());
-
-        const toggleRawBtn = document.createElement('button');
+        const toggleRawBtn = el('button', 'ff-ee-ghost-btn', 'Show Original Error');
         toggleRawBtn.type = 'button';
-        toggleRawBtn.className = 'ff-ee-ghost-btn';
         let showingRaw = false;
-        toggleRawBtn.textContent = 'Show Original Error';
         toggleRawBtn.addEventListener('click', () => {
             showingRaw = !showingRaw;
-            if (showingRaw) {
-                card.classList.add('ff-ee-server-down--compact');
-                document.body.classList.add('ff-ee-server-down-body--raw');
-                restoreHiddenOriginalNodes();
-                toggleRawBtn.textContent = 'Hide Original Error';
-            } else {
-                card.classList.remove('ff-ee-server-down--compact');
-                document.body.classList.remove('ff-ee-server-down-body--raw');
-                hideOriginalServerErrorNodes(card);
-                toggleRawBtn.textContent = 'Show Original Error';
-            }
+            card.classList.toggle('ff-ee-server-down--compact', showingRaw);
+            document.body.classList.toggle('ff-ee-server-down-body--raw', showingRaw);
+            if (showingRaw) restoreHiddenOriginalNodes(); else hideOriginalServerErrorNodes(card);
+            toggleRawBtn.textContent = showingRaw ? 'Hide Original Error' : 'Show Original Error';
         });
-
-        btnRow.appendChild(retryBtn);
-        btnRow.appendChild(toggleRawBtn);
-
-        const gameSlot = document.createElement('div');
-        gameSlot.className = 'ff-ee-server-game-slot';
-
-        inner.appendChild(badge);
-        inner.appendChild(heading);
-        inner.appendChild(sub);
-        inner.appendChild(btnRow);
-        inner.appendChild(gameSlot);
+        btnRow.append(retryBtn, toggleRawBtn);
+        const gameSlot = el('div', 'ff-ee-server-game-slot');
+        inner.append(
+            el('div', 'ff-ee-server-badge', `${result.badge} \u00B7 Flex Server Down`),
+            el('h1', 'ff-ee-server-title', 'FlexStudent is taking a nap right now'),
+            el('p', 'ff-ee-server-desc', 'The portal returned a server error. Play a quick round of FASTian Sprint while waiting, and retry anytime.'),
+            btnRow,
+            gameSlot
+        );
         card.appendChild(inner);
 
         _serverDownUrl = location.href;
