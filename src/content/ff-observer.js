@@ -73,10 +73,10 @@ function startScanWatcher() {
         document.documentElement.classList.remove('ff-veil-native');
     }, 5000);
 
-    const selfUiIds = new Set(['ff-update-note', 'ff-topbar-controls', 'ff-login-theme-toggle', 'ff-letter-modal-backdrop', 'ff-letter-fly-clone', 'ff-autologin-status', 'ff-remember-hint']);
+    const selfUiIds = new Set(['ff-update-note', 'ff-topbar-controls', 'ff-login-theme-toggle', 'ff-letter-modal-backdrop', 'ff-letter-fly-clone', 'ff-autologin-status', 'ff-remember-hint', 'ff-ee-server-down']);
     const isReFlexSelfMutation = (mutations) => {
         for (const m of mutations) {
-            if (m.target && m.target.nodeType === 1 && m.target.closest('#ff-update-note, #ff-topbar-controls, #ff-login-theme-toggle, #ff-letter-modal-backdrop, #ff-letter-fly-clone, #ff-autologin-status, #ff-remember-hint')) {
+            if (m.target && m.target.nodeType === 1 && m.target.closest('#ff-update-note, #ff-topbar-controls, #ff-login-theme-toggle, #ff-letter-modal-backdrop, #ff-letter-fly-clone, #ff-autologin-status, #ff-remember-hint, #ff-ee-server-down, .ff-ee-game-shell, .ff-ee-empty-trigger')) {
                 continue;
             }
             const totalNodes = (m.addedNodes ? m.addedNodes.length : 0) + (m.removedNodes ? m.removedNodes.length : 0);
@@ -309,6 +309,7 @@ function handleNavChange() {
     if (samePageAlreadyDone) {
         window.ffInjectTopbarToggle && window.ffInjectTopbarToggle();
         window.ffInjectUpdateNote && window.ffInjectUpdateNote();
+        window.ffEasterEggs && window.ffEasterEggs.onNavChange && window.ffEasterEggs.onNavChange();
         window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
         if (url.includes('feedbackquestions') && isUiEnabled()) window.ffRunFeedback && window.ffRunFeedback();
         return;
@@ -338,6 +339,7 @@ function handleNavChange() {
         tearDown();
         window.ffInjectTopbarToggle && window.ffInjectTopbarToggle();
         window.ffInjectUpdateNote && window.ffInjectUpdateNote();
+        window.ffEasterEggs && window.ffEasterEggs.onNavChange && window.ffEasterEggs.onNavChange();
         window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
         if (url.includes('feedbackquestions')) window.ffRunFeedback && window.ffRunFeedback();
         return;
@@ -354,6 +356,7 @@ function handleNavChange() {
         tearDown();
         window.ffInjectTopbarToggle && window.ffInjectTopbarToggle();
         window.ffInjectUpdateNote && window.ffInjectUpdateNote();
+        window.ffEasterEggs && window.ffEasterEggs.onNavChange && window.ffEasterEggs.onNavChange();
         window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
 
         // Immediate check — page may already be fully loaded with no pending mutations
@@ -403,6 +406,7 @@ function tearDown() {
     window.ffTearDownAttendance && window.ffTearDownAttendance();
     window.ffTearDownFeedback && window.ffTearDownFeedback();
     window.ffTearDownTranscriptLetter && window.ffTearDownTranscriptLetter();
+    window.ffEasterEggs && window.ffEasterEggs.tearDown && window.ffEasterEggs.tearDown();
     if (isCloudflareChallenge() || !location.pathname.toLowerCase().includes('/login')) {
         window.ffTearDownLoginAutoSignIn && window.ffTearDownLoginAutoSignIn();
     }

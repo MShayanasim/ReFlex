@@ -657,6 +657,9 @@ function ffInjectTopbarToggle() {
                 window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
             }
         }
+        if (window.ffEasterEggs && typeof window.ffEasterEggs.onUiToggle === 'function') {
+            window.ffEasterEggs.onUiToggle(ffUIEnabled, sw, swLabel);
+        }
     });
 
     // ── Theme Toggle (Sun / Moon SVG) ────────────────────────────────────
@@ -2997,6 +3000,9 @@ function showMarksEmptyState(root, semesterName) {
         </p>
     `;
     root.appendChild(empty);
+    if (window.ffEasterEggs && typeof window.ffEasterEggs.mountEmptyMarksGameTrigger === 'function') {
+        window.ffEasterEggs.mountEmptyMarksGameTrigger(empty);
+    }
 }
 
 function applyBestOfNPreprocessing(marksData) {
@@ -7449,6 +7455,7 @@ window.ffRunTutorial = function() {
             if (window.ffInitLoginAutoSignIn) window.ffInitLoginAutoSignIn();
             if (window.ffInitAuthenticatedAuthGuard) window.ffInitAuthenticatedAuthGuard();
             if (window.ffInjectUpdateNote) window.ffInjectUpdateNote();
+            if (window.ffEasterEggs && typeof window.ffEasterEggs.init === 'function') window.ffEasterEggs.init();
         };
 
         if (document.readyState === 'loading') {

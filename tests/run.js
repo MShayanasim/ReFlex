@@ -3973,6 +3973,268 @@ suite('Audit', 'fetchMarksForTranscriptSemester handles cache, auth redirect, mi
     assert.strictEqual(rArch.source, 'archive-fallback');
 });
 
+// ── 9. Easter Eggs Regression Suite ──────────────────────────────────────
+function loadEasterEggHelpers() {
+    const src = readRootFile('src/content/ff-easter-eggs.js');
+    const startMarker = '// ── EE_PURE_HELPERS_START ──';
+    const endMarker = '// ── EE_PURE_HELPERS_END ──';
+    const s = src.indexOf(startMarker);
+    const e = src.indexOf(endMarker);
+    assert.ok(s !== -1 && e !== -1 && e > s, 'Could not locate EE_PURE_HELPERS block in ff-easter-eggs.js');
+    const sandbox = { Math, Number, String, Date, Array, Boolean, Object };
+    vm.createContext(sandbox);
+    vm.runInContext(src.slice(s, e), sandbox);
+    return { helpers: sandbox, src };
+}
+
+suite('EasterEggs', '1. Late-night greeting strictly matches 12:00 AM - 3:59 AM local time', () => {
+    const { helpers } = loadEasterEggHelpers();
+    assert.strictEqual(helpers.isLateNightHour(-1), false);
+    assert.strictEqual(helpers.isLateNightHour(0), true, '12:00 AM must be included');
+    assert.strictEqual(helpers.isLateNightHour(1), true);
+    assert.strictEqual(helpers.isLateNightHour(2), true);
+    assert.strictEqual(helpers.isLateNightHour(3), true, '3:59 AM hour must be included');
+    assert.strictEqual(helpers.isLateNightHour(4), false, '4:00 AM must be excluded');
+    assert.strictEqual(helpers.isLateNightHour(12), false);
+    assert.strictEqual(helpers.isLateNightHour(23), false);
+    assert.strictEqual(helpers.isLateNightHour(NaN), false);
+
+    // Local date key formatting (no UTC slice skew)
+    const d = new Date(2026, 11, 23, 0, 7, 0);
+    assert.strictEqual(helpers.getLocalDateKey(d), '2026-12-23');
+    assert.strictEqual(helpers.formatLateNightClock(d), '12:07 AM');
+    assert.strictEqual(helpers.formatLateNightClock(new Date(2026, 11, 23, 3, 45, 0)), '3:45 AM');
+
+    // Messages reference accurate clock & avoid dark-mode-only wording
+    for (let seed = 0; seed < 10; seed++) {
+        const msg = helpers.pickLateNightMessage(d, seed);
+        assert.ok(typeof msg === 'string' && msg.length > 15);
+        assert.ok(!/2\s*am|3\s*am/i.test(msg), `Must not hardcode 2 AM / 3 AM at 12:07 AM: ${msg}`);
+        assert.ok(!/eye strain|dark mode/i.test(msg), `Must remain mode-agnostic: ${msg}`);
+        assert.ok(!/relative|curve/i.test(msg), `Must not joke about relative grading or curve: ${msg}`);
+    }
+});
+
+suite('EasterEggs', '2. Toggle guilt-trip Option B morphs label with light-mode-safe copy', () => {
+    const { helpers } = loadEasterEggHelpers();
+    const st = { turnedOffInSession: false, offIndex: 0, onIndex: 0 };
+
+    // Cold ON stays silent
+    const coldOn = helpers.getToggleGuiltAction(true, st);
+    assert.strictEqual(coldOn.shouldToast, false);
+    assert.strictEqual(coldOn.labelText, 'ReFlex');
+    assert.strictEqual(coldOn.wiggle, false);
+
+    // OFF cycles through all messages safely
+    const offMsgs = new Set();
+    for (let i = 0; i < 4; i++) {
+        const off = helpers.getToggleGuiltAction(false, st);
+        assert.strictEqual(off.shouldToast, true);
+        assert.strictEqual(off.labelText, '2014 UI');
+        assert.ok(off.revertLabelMs > 0);
+        assert.strictEqual(off.wiggle, true);
+        assert.ok(!/eye strain|blinding|dark mode/i.test(off.message), `Copy must be light-mode safe: ${off.message}`);
+        offMsgs.add(off.message);
+    }
+    assert.strictEqual(offMsgs.size, 3, 'Should cycle across 3 distinct OFF messages');
+
+    // ON after OFF welcomes back and resets session flag
+    const backOn = helpers.getToggleGuiltAction(true, st);
+    assert.strictEqual(backOn.shouldToast, true);
+    assert.strictEqual(backOn.labelText, 'ReFlex');
+    assert.strictEqual(backOn.revertLabelMs, 0);
+    assert.strictEqual(backOn.wiggle, true);
+
+    // Second ON without OFF stays silent again
+    const repeatOn = helpers.getToggleGuiltAction(true, st);
+    assert.strictEqual(repeatOn.shouldToast, false);
+});
+
+suite('EasterEggs', '3. Server-down detector catches 5xx/IIS/52x and rejects normal/CF pages', () => {
+    const { helpers } = loadEasterEggHelpers();
+
+    // True positives
+    const r503 = helpers.detectServerDownPage({ pathname: '/Student/Marks', title: '503 Service Unavailable', bodyText: 'HTTP Error 503. The service is unavailable.' });
+    assert.strictEqual(r503.isServerDown, true);
+    assert.strictEqual(r503.badge, 'HTTP 503');
+    assert.strictEqual(
+        helpers.detectServerDownPage({ pathname: '/', title: '502 Bad Gateway', bodyText: 'Cloudflare 502 Bad Gateway' }).isServerDown,
+        true
+    );
+    assert.strictEqual(
+        helpers.detectServerDownPage({ pathname: '/', title: 'Connection timed out', bodyText: 'Error 522 Connection timed out — flexstudent.nu.edu.pk' }).isServerDown,
+        true
+    );
+    assert.strictEqual(
+        helpers.detectServerDownPage({ pathname: '/Student/Home', title: 'Runtime Error', bodyText: "Server Error in '/' Application. Object reference not set." }).isServerDown,
+        true
+    );
+    assert.strictEqual(
+        helpers.detectServerDownPage({ pathname: '/', title: '504 Gateway Time-out', bodyText: '504 Gateway Time-out nginx' }).isServerDown,
+        true
+    );
+
+    // False positive guards
+    assert.strictEqual(
+        helpers.detectServerDownPage({ pathname: '/Student/Marks', title: '503 Service Unavailable', bodyText: 'Service Unavailable', hasPortalShell: true }).isServerDown,
+        false
+    );
+    assert.strictEqual(
+        helpers.detectServerDownPage({ pathname: '/Login', title: '500 Internal Server Error', bodyText: 'Internal Server Error', hasLoginForm: true }).isServerDown,
+        false
+    );
+    assert.strictEqual(
+        helpers.detectServerDownPage({ pathname: '/', title: 'Just a moment...', bodyText: 'Checking your browser before accessing flexstudent.nu.edu.pk' }).isServerDown,
+        false
+    );
+    assert.strictEqual(
+        helpers.detectServerDownPage({ pathname: '/cdn-cgi/challenge-platform/h/b', title: '503 Service Unavailable', bodyText: 'Service Unavailable' }).isServerDown,
+        false
+    );
+    assert.strictEqual(
+        helpers.detectServerDownPage({ pathname: '/', title: '503', bodyText: 'Service Unavailable', isCloudflareChallenge: true }).isServerDown,
+        false
+    );
+    assert.strictEqual(
+        helpers.detectServerDownPage({ pathname: '/Student/Challan.pdf', title: '500 Server Error', bodyText: 'Internal Server Error', hasPdfEmbed: true }).isServerDown,
+        false
+    );
+    assert.strictEqual(
+        helpers.detectServerDownPage({ pathname: '/Student/NotFound', title: '404 Not Found', bodyText: 'The requested URL was not found on this server.' }).isServerDown,
+        false
+    );
+    assert.strictEqual(
+        helpers.detectServerDownPage({ pathname: '/', title: '', bodyText: '   ' }).isServerDown,
+        false
+    );
+});
+
+suite('EasterEggs', '4. Skin A physics: ducking, aerial quiz, tall teacher, moving Point Bus & dt parity', () => {
+    const { helpers } = loadEasterEggHelpers();
+
+    assert.ok(helpers.computeObstacleMinGap(4.8) >= 185);
+    assert.ok(helpers.computeObstacleMinGap(12) >= helpers.computeObstacleMinGap(4.8));
+    assert.strictEqual(helpers.computeDinoSpeed(10000), 8.6);
+
+    // Standing vs crouching hitbox shrinks height
+    const standState = helpers.createDinoState(0);
+    standState.ducking = false;
+    standState.onGround = true;
+    const duckState = helpers.createDinoState(0);
+    duckState.ducking = true;
+    duckState.onGround = true;
+    const standBox = helpers.getPlayerHitbox(standState);
+    const duckBox = helpers.getPlayerHitbox(duckState);
+    assert.ok(duckBox.top < standBox.top, 'Crouching hitbox must be shorter than standing');
+
+    // Aerial pop-quiz hits standing FASTian but passes cleanly over crouching FASTian
+    const quiz = helpers.getObstacleSpec('aerial');
+    quiz.x = 60;
+    assert.strictEqual(helpers.checkDinoCollision(standBox, quiz, 4), true, 'Standing must collide with aerial pop-quiz');
+    assert.strictEqual(helpers.checkDinoCollision(duckBox, quiz, 4), false, 'Crouching must dodge aerial pop-quiz');
+
+    // Tall strict teacher (h=50) hits grounded runner but clears cleanly at jump apex
+    const teacher = helpers.getObstacleSpec('teacher');
+    assert.ok(teacher.h >= 48, 'Strict teacher must be tall');
+    teacher.x = 60;
+    assert.strictEqual(helpers.checkDinoCollision(standBox, teacher, 4), true, 'Grounded runner must hit tall teacher');
+    const apexState = helpers.createDinoState(0);
+    apexState.yOffset = 60;
+    apexState.onGround = false;
+    assert.strictEqual(helpers.checkDinoCollision(helpers.getPlayerHitbox(apexState), teacher, 4), false, 'Jump apex must clear tall teacher');
+
+    // Point Bus moves faster toward player (1.32x) & respects fair spawn guard
+    const bus = helpers.getObstacleSpec('bus');
+    assert.strictEqual(bus.speedMult, 1.32, 'Point Bus must move faster than static obstacles');
+    assert.ok(bus.w >= 72 && bus.h >= 36, 'Point Bus must be chunky and clearly bigger than the runner');
+    assert.strictEqual(helpers.canSpawnFastBus([], 640), true);
+    assert.strictEqual(helpers.canSpawnFastBus([{ x: 400 }], 640), false, 'Must not spawn fast bus right behind slow obstacle');
+    assert.strictEqual(helpers.canSpawnFastBus([{ x: 200 }], 640), true, 'May spawn fast bus once ahead obstacle is clear');
+
+    const moveSt = helpers.createDinoState(0);
+    moveSt.status = 'playing';
+    const slowObs = helpers.getObstacleSpec('fgrade');
+    slowObs.x = 500;
+    const fastBus = helpers.getObstacleSpec('bus');
+    fastBus.x = 500;
+    moveSt.obstacles.push(slowObs, fastBus);
+    helpers.stepDinoRunner(moveSt, 1);
+    const slowMoved = 500 - slowObs.x;
+    const busMoved = 500 - fastBus.x;
+    approxEqual(busMoved, slowMoved * 1.32, 1e-4, 'Point Bus must travel 1.32x faster per tick');
+
+    // All 7 obstacle kinds return distinct non-empty crash roasts
+    const kinds = ['fgrade', 'server', 'gate', 'lab', 'teacher', 'bus', 'aerial'];
+    const stamps = new Set();
+    for (const k of kinds) {
+        const info = helpers.getCrashRoast(k);
+        assert.ok(info && info.stamp && info.roast, `Missing crash roast for ${k}`);
+        assert.ok(!/sessional-i|biometric|relative|curve/i.test(`${info.stamp} ${info.roast}`), `Disallowed wording in ${k} roast`);
+        stamps.add(info.stamp);
+    }
+    assert.strictEqual(stamps.size, kinds.length, 'Each obstacle kind should have its own stamp');
+
+    // 60Hz vs 120Hz delta-time parity
+    const st60 = helpers.createDinoState(0);
+    const st120 = helpers.createDinoState(0);
+    st60.status = 'playing';
+    st120.status = 'playing';
+    st60.jumpBufferMs = 110;
+    st120.jumpBufferMs = 110;
+    for (let i = 0; i < 4; i++) helpers.stepDinoRunner(st60, 1);
+    for (let i = 0; i < 8; i++) helpers.stepDinoRunner(st120, 0.5);
+    approxEqual(st60.distance, st120.distance, 1e-4, 'Distance parity 60Hz vs 120Hz');
+    approxEqual(st60.yOffset, st120.yOffset, 1.5, 'Jump height parity 60Hz vs 120Hz');
+
+    // Huge dt spike clamps and never falls below ground
+    const spike = helpers.createDinoState(0);
+    spike.status = 'playing';
+    spike.yOffset = 40;
+    spike.vy = -120;
+    spike.onGround = false;
+    helpers.stepDinoRunner(spike, 50);
+    assert.strictEqual(spike.yOffset, 0, 'Runner must clamp cleanly onto ground');
+    assert.strictEqual(spike.onGround, true);
+
+    // Collision sets game over & captures obstacle kind
+    const hit = helpers.createDinoState(0);
+    hit.status = 'playing';
+    const hitTeacher = helpers.getObstacleSpec('teacher');
+    hitTeacher.x = 60;
+    hit.obstacles.push(hitTeacher);
+    helpers.stepDinoRunner(hit, 1);
+    assert.strictEqual(hit.status, 'over');
+    assert.strictEqual(hit.lastHitKind, 'teacher');
+});
+
+suite('EasterEggs', '5. Zero-blur canvas, wiring, print/reduced-motion isolation & excluded features', () => {
+    const manifest = JSON.parse(readRootFile('manifest.json'));
+    const jsList = manifest.content_scripts[1].js;
+    const eeIdx = jsList.indexOf('src/content/ff-easter-eggs.js');
+    const cjsIdx = jsList.indexOf('src/content/content.js');
+    assert.ok(eeIdx !== -1 && eeIdx < cjsIdx, 'ff-easter-eggs.js must load before content.js');
+
+    const { src } = loadEasterEggHelpers();
+    assert.ok(!/\.fillText\s*\(/.test(src), 'Skin A zero-blur renderer must not call ctx.fillText');
+    assert.ok(!/konami|flappy|pipe|crt-bar/i.test(src), 'Excluded Konami/Flappy/CRT features must not exist in ff-easter-eggs.js');
+    assert.ok(!/relative|curve|biometric|sessional-i/i.test(src), 'ff-easter-eggs.js must not reference disallowed terms');
+
+    const obs = readRootFile('src/content/ff-observer.js');
+    assert.ok(obs.includes('ff-ee-server-down') && obs.includes('.ff-ee-game-shell'), 'ff-observer.js must ignore EE nodes');
+    assert.ok(obs.includes('ffEasterEggs.onNavChange'), 'ff-observer.js must notify ffEasterEggs on SPA nav');
+    assert.ok(obs.includes('ffEasterEggs.tearDown'), 'ff-observer.js must call ffEasterEggs.tearDown');
+
+    const runMarks = readRootFile('src/content/runMarks.js');
+    assert.ok(runMarks.includes('#ff-ee-server-down') && runMarks.includes('.ff-ee-game-shell'), 'runMarks.js GT_SKIP_SELECTOR must skip EE nodes');
+
+    const css = readRootFile('src/content/styles.css');
+    assert.ok(css.includes('#ff-ee-server-down') && css.includes('.ff-ee-game-shell') && css.includes('.ff-ee-overlay[hidden]'), 'styles.css must define Skin A styles & [hidden] guard');
+    assert.ok(css.includes('prefers-reduced-motion: reduce') && css.includes('.ff-switch.ff-ee-wiggle'), 'styles.css must guard wiggle under reduced motion');
+    const printIdx = css.indexOf('.ff-update-note,');
+    const printSlice = css.slice(printIdx, printIdx + 400);
+    assert.ok(printSlice.includes('.ff-toast') && printSlice.includes('#ff-ee-server-down') && printSlice.includes('.ff-ee-game-shell'), 'styles.css @media print must hide EE elements and toasts');
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;

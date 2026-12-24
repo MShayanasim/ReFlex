@@ -380,7 +380,7 @@
     // ── SCOPED OBSERVER + BOUNDED FALLBACK FOR ANGULAR'S GRAND TOTAL LAZY LOADING ──
     // Watches native Flex content outside #ff-root so late-loaded Grand Total rows
     // are always detected without endlessly polling the entire document DOM.
-    const GT_SKIP_SELECTOR = '#ff-root, #m_aside_left, #m_header, #m_header_topbar, #ff-update-note, #ff-topbar-controls';
+    const GT_SKIP_SELECTOR = '#ff-root, #m_aside_left, #m_header, #m_header_topbar, #ff-update-note, #ff-topbar-controls, #ff-ee-server-down, .ff-ee-game-shell, .ff-ee-empty-trigger';
     const GT_POLL_MAX_MS = 45000;
     let gtDebounceTimer = null;
     let pendingNewGtContainer = false;
