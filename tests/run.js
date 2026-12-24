@@ -4015,7 +4015,7 @@ suite('EasterEggs', '1. Late-night greeting strictly matches 12:00 AM - 3:59 AM 
     }
 });
 
-suite('EasterEggs', '2. Toggle guilt-trip Option B morphs label with light-mode-safe copy', () => {
+suite('EasterEggs', '2. Toggle guilt-trip keeps ReFlex label intact with wiggle & light-mode-safe copy', () => {
     const { helpers } = loadEasterEggHelpers();
     const st = { turnedOffInSession: false, offIndex: 0, onIndex: 0 };
 
@@ -4025,13 +4025,13 @@ suite('EasterEggs', '2. Toggle guilt-trip Option B morphs label with light-mode-
     assert.strictEqual(coldOn.labelText, 'ReFlex');
     assert.strictEqual(coldOn.wiggle, false);
 
-    // OFF cycles through all messages safely
+    // OFF cycles through all messages safely without mutating the ReFlex header label
     const offMsgs = new Set();
     for (let i = 0; i < 4; i++) {
         const off = helpers.getToggleGuiltAction(false, st);
         assert.strictEqual(off.shouldToast, true);
-        assert.strictEqual(off.labelText, '2014 UI');
-        assert.ok(off.revertLabelMs > 0);
+        assert.strictEqual(off.labelText, 'ReFlex');
+        assert.strictEqual(off.revertLabelMs, 0);
         assert.strictEqual(off.wiggle, true);
         assert.ok(!/eye strain|blinding|dark mode/i.test(off.message), `Copy must be light-mode safe: ${off.message}`);
         offMsgs.add(off.message);

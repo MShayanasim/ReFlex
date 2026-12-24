@@ -658,7 +658,7 @@ function ffInjectTopbarToggle() {
             }
         }
         if (window.ffEasterEggs && typeof window.ffEasterEggs.onUiToggle === 'function') {
-            window.ffEasterEggs.onUiToggle(ffUIEnabled, sw, swLabel);
+            window.ffEasterEggs.onUiToggle(ffUIEnabled, sw);
         }
     });
 

@@ -1,7 +1,7 @@
 // ff-easter-eggs.js — Lightweight, edge-case-hardened Easter Eggs for ReFlex
 // Includes:
 //   1. Late-Night Greeting (12:00 AM - 3:59 AM, once per local calendar night)
-//   2. Native UI Toggle Guilt-Trip (Option B: Label Morph + Wiggle + light-mode-safe Toast)
+//   2. Native UI Toggle Guilt-Trip (Wiggle + light-mode-safe Toast; keeps "ReFlex" label intact)
 //   3. Flex Runner — Skin A: 1-Bit FASTian Sprint (zero-blur HTML DOM text + exact-DPR pixel art)
 //      with incoming animated Point Bus, tall Strict Teacher, aerial Pop Quiz (duck with Down),
 //      on Empty Marks & HTTP 5xx server-down HTML pages.
@@ -101,8 +101,8 @@
             return {
                 shouldToast: true,
                 message: TOGGLE_OFF_MESSAGES[idx],
-                labelText: '2014 UI',
-                revertLabelMs: 3600,
+                labelText: 'ReFlex',
+                revertLabelMs: 0,
                 wiggle: true
             };
         }
@@ -372,7 +372,6 @@
 
     let _inited = false;
     let _nightTimer = null;
-    let _labelRevertTimer = null;
     let _wiggleTimer = null;
     let _domReadyBound = false;
     let _serverDownUrl = null;
@@ -511,32 +510,16 @@
         }, 900);
     }
 
-    // ── 2. Native UI Toggle Guilt-Trip (Option B: Label Morph + Wiggle + Toast) ──
-    function onUiToggle(isEnabled, swEl, labelEl) {
+    // ── 2. Native UI Toggle Guilt-Trip (Wiggle + Toast, preserves "ReFlex" label) ──
+    function onUiToggle(isEnabled, swEl) {
         if (isCloudflare()) return;
 
-        if (_labelRevertTimer !== null) {
-            clearTimeout(_labelRevertTimer);
-            _labelRevertTimer = null;
-        }
         if (_wiggleTimer !== null) {
             clearTimeout(_wiggleTimer);
             _wiggleTimer = null;
         }
 
         const action = getToggleGuiltAction(Boolean(isEnabled), _toggleState);
-
-        if (labelEl && labelEl.isConnected) {
-            labelEl.textContent = action.labelText;
-            if (action.revertLabelMs > 0) {
-                _labelRevertTimer = setTimeout(() => {
-                    _labelRevertTimer = null;
-                    if (labelEl.isConnected && labelEl.textContent === '2014 UI') {
-                        labelEl.textContent = 'ReFlex';
-                    }
-                }, action.revertLabelMs);
-            }
-        }
 
         if (action.wiggle && swEl && swEl.isConnected && !isReducedMotion()) {
             swEl.classList.remove('ff-ee-wiggle');
@@ -1501,13 +1484,6 @@
     function tearDown(options) {
         const force = Boolean(options && options.force);
         clearNightTimer();
-        if (_labelRevertTimer !== null) {
-            clearTimeout(_labelRevertTimer);
-            _labelRevertTimer = null;
-        }
-        document.querySelectorAll('.ff-switch-label').forEach((lbl) => {
-            if (lbl.textContent === '2014 UI') lbl.textContent = 'ReFlex';
-        });
         if (_wiggleTimer !== null) {
             clearTimeout(_wiggleTimer);
             _wiggleTimer = null;
