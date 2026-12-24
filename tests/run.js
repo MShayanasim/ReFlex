@@ -4205,6 +4205,25 @@ suite('EasterEggs', '4. Skin A physics: ducking, aerial quiz, tall teacher, movi
     helpers.stepDinoRunner(hit, 1);
     assert.strictEqual(hit.status, 'over');
     assert.strictEqual(hit.lastHitKind, 'teacher');
+
+    // Milestone ladder & endgame cycling
+    assert.strictEqual(helpers.getMilestoneMessage(100), 'QUIZ PASSED!');
+    assert.strictEqual(helpers.getMilestoneMessage(700), "DEAN'S LIST!");
+    assert.strictEqual(helpers.getMilestoneMessage(1000), "RECTOR'S LIST!");
+    assert.strictEqual(helpers.getMilestoneMessage(1100), 'GRADUATION READY');
+    assert.ok(!/summa|cum\s*laude/i.test(helpers.getMilestoneMessage(1200)));
+
+    // New high score triggers golden flash once when beating prior best >= 50
+    const bestRun = helpers.createDinoState(60);
+    bestRun.status = 'playing';
+    bestRun.distance = 60 * 32;
+    bestRun.score = 60;
+    helpers.stepDinoRunner(bestRun, 2.5);
+    helpers.stepDinoRunner(bestRun, 2.5);
+    helpers.stepDinoRunner(bestRun, 2.5);
+    assert.strictEqual(bestRun.newBestAnnounced, true);
+    assert.strictEqual(bestRun.isNewBestFlash, true);
+    assert.strictEqual(bestRun.milestoneText, 'NEW HIGH SCORE!');
 });
 
 suite('EasterEggs', '5. Zero-blur canvas, wiring, print/reduced-motion isolation & excluded features', () => {

@@ -224,6 +224,29 @@
         );
     }
 
+    const MILESTONE_MESSAGES = {
+        100: 'QUIZ PASSED!',
+        200: 'LAB SUBMITTED',
+        300: 'ATTENDANCE SAFE',
+        400: 'SESSIONALS SURVIVED',
+        500: 'POINT BUS CAUGHT',
+        600: 'FLEX STAYED UP',
+        700: "DEAN'S LIST!",
+        800: 'SEMESTER CONQUERED',
+        900: 'FINAL BOSS AHEAD',
+        1000: "RECTOR'S LIST!"
+    };
+    const ENDGAME_MILESTONES = ['GRADUATION READY', 'FAST SURVIVOR', '4.00 ENERGY', 'TOUCH GRASS'];
+
+    function getMilestoneMessage(score) {
+        if (MILESTONE_MESSAGES[score]) return MILESTONE_MESSAGES[score];
+        if (score > 1000 && score % 100 === 0) {
+            const idx = Math.floor((score - 1100) / 100) % ENDGAME_MILESTONES.length;
+            return ENDGAME_MILESTONES[(idx + ENDGAME_MILESTONES.length) % ENDGAME_MILESTONES.length];
+        }
+        return `+${score}`;
+    }
+
     function createDinoState(bestScore) {
         const safeBest = typeof bestScore === 'number' && Number.isFinite(bestScore) && bestScore > 0
             ? Math.floor(bestScore)
@@ -239,11 +262,14 @@
             distance: 0,
             score: 0,
             best: safeBest,
+            initialBest: safeBest,
+            newBestAnnounced: false,
             speed: computeDinoSpeed(0),
             jumpBufferMs: 0,
             nextSpawnDist: 220,
             time: 0,
             flashTimer: 0,
+            isNewBestFlash: false,
             milestoneText: '',
             gameOverAt: 0,
             lastHitKind: 'fgrade'
@@ -309,13 +335,17 @@
         if (state.score > state.best) {
             state.best = state.score;
         }
-        if (state.score > 0 && state.score % 100 === 0 && prevScore % 100 !== 0) {
-            state.flashTimer = 34;
-            state.milestoneText = state.score >= 500
-                ? "RECTOR'S LIST!"
-                : state.score >= 300
-                    ? "DEAN'S LIST!"
-                    : `+${state.score}`;
+        if (state.score > state.initialBest && state.initialBest >= 50 && !state.newBestAnnounced) {
+            state.newBestAnnounced = true;
+            state.flashTimer = 72;
+            state.isNewBestFlash = true;
+            state.milestoneText = 'NEW HIGH SCORE!';
+        } else if (state.score > 0 && state.score % 100 === 0 && prevScore % 100 !== 0) {
+            if (!(state.isNewBestFlash && state.flashTimer > 0)) {
+                state.flashTimer = 60;
+                state.isNewBestFlash = false;
+                state.milestoneText = getMilestoneMessage(state.score);
+            }
         }
 
         // Dust particles
@@ -916,18 +946,23 @@
         const st = game.state;
         if (game.hiEl && game.hiEl.isConnected) {
             game.hiEl.textContent = `HI ${String(st.best).padStart(5, '0')}`;
+            game.hiEl.classList.toggle('ff-ee-hud-gold', Boolean(st.isNewBestFlash && st.flashTimer > 0));
         }
         if (game.scoreEl && game.scoreEl.isConnected) {
             game.scoreEl.textContent = String(st.score).padStart(5, '0');
+            const isGold = Boolean(st.isNewBestFlash && st.flashTimer > 0);
             const flashing = st.flashTimer > 0 && Math.floor(st.flashTimer / 4) % 2 === 0;
-            game.scoreEl.classList.toggle('ff-ee-hud-flash', flashing);
+            game.scoreEl.classList.toggle('ff-ee-hud-flash', flashing && !isGold);
+            game.scoreEl.classList.toggle('ff-ee-hud-gold', isGold);
         }
         if (game.milestoneEl && game.milestoneEl.isConnected) {
             if (st.flashTimer > 0 && st.milestoneText) {
                 game.milestoneEl.textContent = st.milestoneText;
+                game.milestoneEl.classList.toggle('ff-ee-milestone--gold', Boolean(st.isNewBestFlash));
                 game.milestoneEl.hidden = false;
             } else {
                 game.milestoneEl.hidden = true;
+                game.milestoneEl.classList.remove('ff-ee-milestone--gold');
             }
         }
         if (game.overlayEl && game.overlayEl.isConnected) {

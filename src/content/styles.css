@@ -8232,6 +8232,15 @@ html.ff-dark .ff-ee-hud {
 html.ff-dark .ff-ee-hud-flash {
     color: #38BDF8 !important;
 }
+.ff-ee-hud-gold {
+    color: #B45309 !important;
+    opacity: 1 !important;
+}
+html.ff-dark .ff-ee-hud-gold {
+    color: #FBBF24 !important;
+    text-shadow: 0 0 8px rgba(251, 191, 36, 0.45);
+    opacity: 1 !important;
+}
 
 .ff-ee-milestone {
     position: absolute;
@@ -8245,6 +8254,14 @@ html.ff-dark .ff-ee-hud-flash {
 }
 html.ff-dark .ff-ee-milestone {
     color: #38BDF8;
+}
+.ff-ee-milestone.ff-ee-milestone--gold {
+    color: #B45309;
+    letter-spacing: 0.04em;
+}
+html.ff-dark .ff-ee-milestone.ff-ee-milestone--gold {
+    color: #FBBF24;
+    text-shadow: 0 0 10px rgba(251, 191, 36, 0.5);
 }
 .ff-ee-milestone[hidden] {
     display: none !important;
