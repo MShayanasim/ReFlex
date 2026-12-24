@@ -4206,11 +4206,16 @@ suite('EasterEggs', '4. Skin A physics: ducking, aerial quiz, tall teacher, movi
     assert.strictEqual(hit.status, 'over');
     assert.strictEqual(hit.lastHitKind, 'teacher');
 
-    // Milestone ladder & endgame cycling
+    // Milestone ladder, 2k-5k specials & endgame cycling
     assert.strictEqual(helpers.getMilestoneMessage(100), 'QUIZ PASSED!');
     assert.strictEqual(helpers.getMilestoneMessage(700), "DEAN'S LIST!");
     assert.strictEqual(helpers.getMilestoneMessage(1000), "RECTOR'S LIST!");
     assert.strictEqual(helpers.getMilestoneMessage(1100), 'GRADUATION READY');
+    assert.strictEqual(helpers.getMilestoneMessage(2000), 'HOW ARE U STILL ALIVE?!');
+    assert.strictEqual(helpers.getMilestoneMessage(3000), 'OKAY, SERIOUSLY... SLEEP!');
+    assert.strictEqual(helpers.getMilestoneMessage(4000), 'FLEX ADMIN CALLED. STOP.');
+    assert.strictEqual(helpers.getMilestoneMessage(5000), 'LEGEND. GO GET CHAI.');
+    assert.strictEqual(helpers.getMilestoneMessage(5100), 'GRADUATION READY');
     assert.ok(!/summa|cum\s*laude/i.test(helpers.getMilestoneMessage(1200)));
 
     // New high score triggers golden flash once when beating prior best >= 50
