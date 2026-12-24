@@ -52,7 +52,7 @@
         lab:     { kind: 'lab',     w: 34, h: 28, aboveGround: 0,  speedMult: 1 },
         teacher: { kind: 'teacher', w: 39, h: 54, aboveGround: 0,  speedMult: 1 },
         bus:     { kind: 'bus',     w: 78, h: 38, aboveGround: 0,  speedMult: DINO_BUS_SPEED_MULT },
-        aerial:  { kind: 'aerial',  w: 42, h: 27, aboveGround: 26, speedMult: 1.05 }
+        aerial:  { kind: 'aerial',  w: 42, h: 27, aboveGround: 26, speedMult: 1 }
     };
 
     function isLateNightHour(hour) {
@@ -275,6 +275,7 @@
             flashTimer: 0,
             isNewBestFlash: false,
             milestoneText: '',
+            pendingMilestone: '',
             gameOverAt: 0,
             lastHitKind: 'fgrade'
         };
@@ -307,6 +308,12 @@
         }
         if (state.flashTimer > 0) {
             state.flashTimer = Math.max(0, state.flashTimer - dt);
+            if (state.flashTimer === 0 && state.pendingMilestone) {
+                state.milestoneText = state.pendingMilestone;
+                state.pendingMilestone = '';
+                state.isNewBestFlash = false;
+                state.flashTimer = 60;
+            }
         }
 
         // Execute buffered jump as soon as grounded
@@ -339,16 +346,26 @@
         if (state.score > state.best) {
             state.best = state.score;
         }
+        const prevBucket = Math.floor(prevScore / 100);
+        const currBucket = Math.floor(state.score / 100);
+        const crossedMilestone = currBucket > prevBucket && currBucket > 0;
+        const milestoneMsg = crossedMilestone ? getMilestoneMessage(currBucket * 100) : '';
+
         if (state.score > state.initialBest && state.initialBest >= 50 && !state.newBestAnnounced) {
             state.newBestAnnounced = true;
             state.flashTimer = 72;
             state.isNewBestFlash = true;
             state.milestoneText = 'NEW HIGH SCORE!';
-        } else if (state.score > 0 && state.score % 100 === 0 && prevScore % 100 !== 0) {
-            if (!(state.isNewBestFlash && state.flashTimer > 0)) {
+            if (milestoneMsg) {
+                state.pendingMilestone = milestoneMsg;
+            }
+        } else if (milestoneMsg) {
+            if (state.isNewBestFlash && state.flashTimer > 0) {
+                state.pendingMilestone = milestoneMsg;
+            } else {
                 state.flashTimer = 60;
                 state.isNewBestFlash = false;
-                state.milestoneText = getMilestoneMessage(state.score);
+                state.milestoneText = milestoneMsg;
             }
         }
 
@@ -405,7 +422,9 @@
     const GAME_OVER_COOLDOWN_MS = 280;
 
     let _inited = false;
+    let _storageSyncBound = false;
     let _nightTimer = null;
+    let _nightVisHandler = null;
     let _wiggleTimer = null;
     let _domReadyBound = false;
     let _serverDownUrl = null;
@@ -447,19 +466,73 @@
         catch (e) {}
     }
 
+    function isLoginPage() {
+        try {
+            const path = ((location.pathname || '') + (location.hash || '')).toLowerCase();
+            if (path.includes('/login')) return true;
+            return Boolean(document.querySelector('.m-login, input[type="password"]'));
+        } catch (e) { return false; }
+    }
+
+    function syncHigherBestScore(raw) {
+        const n = Number(raw);
+        if (!Number.isFinite(n) || n <= 0) return;
+        const clean = Math.floor(n);
+        if (clean > _bestScore) {
+            _bestScore = clean;
+            safeStorageSet(window.localStorage, DINO_BEST_KEY, String(clean));
+        }
+        if (_game && _game.state) {
+            const st = _game.state;
+            if (_bestScore > st.best) st.best = _bestScore;
+            if (_bestScore > st.initialBest && st.score < _bestScore) {
+                st.initialBest = _bestScore;
+                st.newBestAnnounced = false;
+                if (st.isNewBestFlash) {
+                    st.isNewBestFlash = false;
+                    if (st.pendingMilestone) {
+                        st.milestoneText = st.pendingMilestone;
+                        st.pendingMilestone = '';
+                        st.flashTimer = 60;
+                    } else {
+                        st.flashTimer = 0;
+                        st.milestoneText = '';
+                    }
+                }
+            }
+            updateHud(_game);
+        }
+    }
+
+    function bindBestScoreSyncListeners() {
+        if (_storageSyncBound) return;
+        _storageSyncBound = true;
+        try {
+            window.addEventListener('storage', (e) => {
+                if (e && e.key === DINO_BEST_KEY) {
+                    syncHigherBestScore(e.newValue);
+                }
+            });
+        } catch (e) {}
+        try {
+            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged && typeof chrome.storage.onChanged.addListener === 'function') {
+                chrome.storage.onChanged.addListener((changes, area) => {
+                    if (area === 'local' && changes && changes[DINO_BEST_KEY]) {
+                        syncHigherBestScore(changes[DINO_BEST_KEY].newValue);
+                    }
+                });
+            }
+        } catch (e) {}
+    }
+
     function loadBestScore(cb) {
         if (_bestLoaded) {
             if (typeof cb === 'function') cb(_bestScore);
             return;
         }
         const applyBest = (raw) => {
-            const n = Number(raw);
-            if (Number.isFinite(n) && n > _bestScore) _bestScore = Math.floor(n);
             _bestLoaded = true;
-            if (_game && _game.state && _bestScore > _game.state.best) {
-                _game.state.best = _bestScore;
-                updateHud(_game);
-            }
+            syncHigherBestScore(raw);
             if (typeof cb === 'function') cb(_bestScore);
         };
 
@@ -485,13 +558,35 @@
 
     function saveBestScore(score) {
         const clean = Number.isFinite(score) && score > 0 ? Math.floor(score) : 0;
-        if (clean <= _bestScore) return;
-        _bestScore = clean;
-        safeStorageSet(window.localStorage, DINO_BEST_KEY, String(clean));
+        if (clean <= 0) return;
+
+        const localNum = Number(safeStorageGet(window.localStorage, DINO_BEST_KEY));
+        const safeLocal = Number.isFinite(localNum) && localNum > 0 ? Math.floor(localNum) : 0;
+        const target = Math.max(_bestScore, safeLocal, clean);
+
+        if (target > _bestScore) {
+            _bestScore = target;
+        }
+        if (target > safeLocal) {
+            safeStorageSet(window.localStorage, DINO_BEST_KEY, String(target));
+        }
+
+        // Async read-max-write prevents an older tab from downgrading a newer tab's record
         try {
-            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local && typeof chrome.storage.local.set === 'function') {
-                chrome.storage.local.set({ [DINO_BEST_KEY]: clean }, () => {
-                    if (chrome.runtime && chrome.runtime.lastError) { /* ignore */ }
+            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local && typeof chrome.storage.local.get === 'function') {
+                chrome.storage.local.get([DINO_BEST_KEY], (data) => {
+                    if (chrome.runtime && chrome.runtime.lastError) return;
+                    const storedNum = data ? Number(data[DINO_BEST_KEY]) : 0;
+                    const safeStored = Number.isFinite(storedNum) && storedNum > 0 ? Math.floor(storedNum) : 0;
+                    const finalBest = Math.max(target, safeStored);
+                    if (finalBest > safeStored && typeof chrome.storage.local.set === 'function') {
+                        chrome.storage.local.set({ [DINO_BEST_KEY]: finalBest }, () => {
+                            if (chrome.runtime && chrome.runtime.lastError) { /* ignore */ }
+                        });
+                    }
+                    if (finalBest > _bestScore) {
+                        syncHigherBestScore(finalBest);
+                    }
                 });
             }
         } catch (e) {}
@@ -502,6 +597,10 @@
         if (_nightTimer !== null) {
             clearTimeout(_nightTimer);
             _nightTimer = null;
+        }
+        if (_nightVisHandler) {
+            document.removeEventListener('visibilitychange', _nightVisHandler);
+            _nightVisHandler = null;
         }
     }
 
@@ -517,9 +616,20 @@
         safeStorageSet(window.localStorage, NIGHT_STORAGE_KEY, dateKey);
     }
 
+    function deferNightGreetingUntilVisible() {
+        if (_nightVisHandler) return;
+        _nightVisHandler = () => {
+            if (document.visibilityState !== 'visible') return;
+            document.removeEventListener('visibilitychange', _nightVisHandler);
+            _nightVisHandler = null;
+            maybeShowLateNightToast();
+        };
+        document.addEventListener('visibilitychange', _nightVisHandler);
+    }
+
     function maybeShowLateNightToast() {
         clearNightTimer();
-        if (!isUiEnabled() || isCloudflare()) return;
+        if (!isUiEnabled() || isCloudflare() || isLoginPage()) return;
         if (document.getElementById('ff-ee-server-down')) return;
 
         const now = new Date();
@@ -527,11 +637,21 @@
         const dateKey = getLocalDateKey(now);
         if (hasSeenNightGreetingToday(dateKey)) return;
 
+        if (document.visibilityState && document.visibilityState !== 'visible') {
+            deferNightGreetingUntilVisible();
+            return;
+        }
+
         _nightTimer = setTimeout(() => {
             _nightTimer = null;
-            if (!isUiEnabled() || isCloudflare()) return;
+            if (!isUiEnabled() || isCloudflare() || isLoginPage()) return;
             if (document.getElementById('ff-ee-server-down')) return;
             if (typeof window.ffShowToast !== 'function') return;
+
+            if (document.visibilityState && document.visibilityState !== 'visible') {
+                deferNightGreetingUntilVisible();
+                return;
+            }
 
             const freshNow = new Date();
             if (!isLateNightHour(freshNow.getHours())) return;
@@ -765,6 +885,12 @@
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
         if (el.isContentEditable) return true;
         return Boolean(el.closest && el.closest('[contenteditable="true"], [contenteditable=""]'));
+    }
+
+    function isOutsideInteractiveControl(el, shell) {
+        if (!el || el.nodeType !== 1) return false;
+        if (shell && shell.contains(el)) return false;
+        return Boolean(el.closest && el.closest('button, a[href], [role="button"], [role="combobox"], [role="option"], [role="tab"], summary'));
     }
 
     function isModalOverlayActive() {
@@ -1015,7 +1141,9 @@
         spec.x = vw + 24;
         const extraGap = kind === 'bus'
             ? Math.round(110 + Math.random() * 140)
-            : Math.round(Math.random() * Math.min(170, 80 + st.speed * 8));
+            : kind === 'teacher'
+                ? Math.round(65 + Math.random() * 140)
+                : Math.round(Math.random() * Math.min(170, 80 + st.speed * 8));
         return { obs: spec, extraGap };
     }
 
@@ -1064,7 +1192,7 @@
         startLoop(game);
     }
 
-    function triggerJumpAction(game, fromPointer) {
+    function triggerJumpAction(game) {
         if (!game || _game !== game) return;
         if (game.state.status === 'over') {
             if (Date.now() - game.state.gameOverAt < GAME_OVER_COOLDOWN_MS) return;
@@ -1078,13 +1206,17 @@
         if (game.state.status === 'paused') {
             game.state.status = 'playing';
             game.engaged = true;
-            game.state.jumpBufferMs = fromPointer ? 0 : 110;
+            game.state.jumpBufferMs = 0;
             updateHud(game);
             drawSkinAFrame(game);
             startLoop(game);
             return;
         }
         game.state.jumpBufferMs = 110;
+    }
+
+    function isGamePlaying() {
+        return Boolean(_game && _game.state && (_game.state.status === 'playing' || _game.state.status === 'paused'));
     }
 
     function stopGame() {
@@ -1107,6 +1239,7 @@
         if (g.onVisibility) document.removeEventListener('visibilitychange', g.onVisibility);
         if (g.onTheme) window.removeEventListener('ff-theme-changed', g.onTheme);
         if (g.onDocPointerDown) document.removeEventListener('pointerdown', g.onDocPointerDown, true);
+        if (g.onFocusIn) document.removeEventListener('focusin', g.onFocusIn, true);
     }
 
     function mountDinoGame(container, opts) {
@@ -1217,7 +1350,8 @@
             onBlur: null,
             onVisibility: null,
             onTheme: null,
-            onDocPointerDown: null
+            onDocPointerDown: null,
+            onFocusIn: null
         };
         _game = game;
 
@@ -1226,10 +1360,17 @@
             e.preventDefault();
             game.engaged = true;
             try { shell.focus({ preventScroll: true }); } catch (err) {}
-            triggerJumpAction(game, true);
+            triggerJumpAction(game);
         });
 
         game.onDocPointerDown = (e) => {
+            if (_game !== game) return;
+            if (!shell.contains(e.target)) {
+                game.engaged = false;
+            }
+        };
+
+        game.onFocusIn = (e) => {
             if (_game !== game) return;
             if (!shell.contains(e.target)) {
                 game.engaged = false;
@@ -1253,6 +1394,9 @@
             }
 
             if (!isJumpKey) return;
+            if (isOutsideInteractiveControl(document.activeElement, shell) || isOutsideInteractiveControl(e.target, shell)) return;
+            if ((document.activeElement && document.activeElement.closest && document.activeElement.closest('.ff-ee-hide-btn')) ||
+                (e.target && e.target.closest && e.target.closest('.ff-ee-hide-btn'))) return;
 
             const hasControlFocus =
                 game.state.status === 'playing' ||
@@ -1264,7 +1408,7 @@
             if (e.repeat && game.state.status !== 'playing') return;
 
             e.preventDefault();
-            triggerJumpAction(game, false);
+            triggerJumpAction(game);
         };
 
         game.onKeyUp = (e) => {
@@ -1318,6 +1462,7 @@
         }
 
         document.addEventListener('pointerdown', game.onDocPointerDown, true);
+        document.addEventListener('focusin', game.onFocusIn, true);
         window.addEventListener('keydown', game.onKeyDown);
         window.addEventListener('keyup', game.onKeyUp);
         window.addEventListener('blur', game.onBlur);
@@ -1459,10 +1604,12 @@
             showingRaw = !showingRaw;
             if (showingRaw) {
                 card.classList.add('ff-ee-server-down--compact');
+                document.body.classList.add('ff-ee-server-down-body--raw');
                 restoreHiddenOriginalNodes();
                 toggleRawBtn.textContent = 'Hide Original Error';
             } else {
                 card.classList.remove('ff-ee-server-down--compact');
+                document.body.classList.remove('ff-ee-server-down-body--raw');
                 hideOriginalServerErrorNodes(card);
                 toggleRawBtn.textContent = 'Show Original Error';
             }
@@ -1483,6 +1630,7 @@
 
         _serverDownUrl = location.href;
         hideOriginalServerErrorNodes(card);
+        document.body.classList.add('ff-ee-server-down-body');
         document.body.prepend(card);
         mountDinoGame(gameSlot);
         return true;
@@ -1505,6 +1653,7 @@
             return;
         }
         _inited = true;
+        bindBestScoreSyncListeners();
         if (!maybeMountServerDownPage()) {
             maybeShowLateNightToast();
         }
@@ -1542,6 +1691,9 @@
             if (serverCard) {
                 serverCard.remove();
                 restoreHiddenOriginalNodes();
+                if (document.body) {
+                    document.body.classList.remove('ff-ee-server-down-body', 'ff-ee-server-down-body--raw');
+                }
             }
             _serverDownUrl = null;
         } else {
@@ -1554,6 +1706,7 @@
         onNavChange,
         onUiToggle,
         mountEmptyMarksGameTrigger,
+        isGamePlaying,
         tearDown
     };
 

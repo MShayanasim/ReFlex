@@ -347,6 +347,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             // We hot-swap it without reloading the page!
             window._ffBackgroundMarksCache = request.marksData;
         }
+        const incomingHasMarks = Array.isArray(request.marksData) && request.marksData.some(c => c && Array.isArray(c.categories) && c.categories.length > 0);
+        if (!incomingHasMarks && document.querySelector('#ff-root .ff-marks-empty-state') && window.ffEasterEggs && typeof window.ffEasterEggs.isGamePlaying === 'function' && window.ffEasterEggs.isGamePlaying()) {
+            return;
+        }
         if (window.ffRunMarks) window.ffRunMarks(false);
     }
 });

@@ -4229,6 +4229,45 @@ suite('EasterEggs', '4. Skin A physics: ducking, aerial quiz, tall teacher, movi
     assert.strictEqual(bestRun.newBestAnnounced, true);
     assert.strictEqual(bestRun.isNewBestFlash, true);
     assert.strictEqual(bestRun.milestoneText, 'NEW HIGH SCORE!');
+
+    // Beating 699 at 700 queues DEAN'S LIST! right after NEW HIGH SCORE! finishes
+    const overlapRun = helpers.createDinoState(699);
+    overlapRun.status = 'playing';
+    overlapRun.distance = 699 * 32 + 24;
+    overlapRun.score = 699;
+    helpers.stepDinoRunner(overlapRun, 2.5);
+    assert.strictEqual(overlapRun.milestoneText, 'NEW HIGH SCORE!');
+    assert.strictEqual(overlapRun.isNewBestFlash, true);
+    assert.strictEqual(overlapRun.pendingMilestone, "DEAN'S LIST!");
+    overlapRun.flashTimer = 0.5;
+    helpers.stepDinoRunner(overlapRun, 1);
+    assert.strictEqual(overlapRun.milestoneText, "DEAN'S LIST!");
+    assert.strictEqual(overlapRun.isNewBestFlash, false);
+    assert.strictEqual(overlapRun.pendingMilestone, '');
+
+    // Aerial Pop Quiz matches ground speed (1.0x) so it doesn't creep onto a Tall Teacher
+    assert.strictEqual(helpers.getObstacleSpec('aerial').speedMult, 1);
+
+    // Stunt-hop preserved: holding duck while jumping yields a noticeably shorter hop apex
+    const normalHop = helpers.createDinoState(0);
+    normalHop.status = 'playing';
+    normalHop.jumpBufferMs = 110;
+    let normalMax = 0;
+    for (let i = 0; i < 45; i++) {
+        helpers.stepDinoRunner(normalHop, 1);
+        if (normalHop.yOffset > normalMax) normalMax = normalHop.yOffset;
+    }
+    const stuntHop = helpers.createDinoState(0);
+    stuntHop.status = 'playing';
+    stuntHop.ducking = true;
+    stuntHop.jumpBufferMs = 110;
+    let stuntMax = 0;
+    for (let i = 0; i < 45; i++) {
+        helpers.stepDinoRunner(stuntHop, 1);
+        if (stuntHop.yOffset > stuntMax) stuntMax = stuntHop.yOffset;
+    }
+    assert.ok(stuntMax > 20 && stuntMax < normalMax * 0.7, `Stunt hop (${stuntMax}) should stay lower than normal hop (${normalMax})`);
+    assert.strictEqual(stuntHop.yOffset, 0, 'Stunt hop must land cleanly at ground level');
 });
 
 suite('EasterEggs', '5. Zero-blur canvas, wiring, print/reduced-motion isolation & excluded features', () => {
@@ -4253,10 +4292,20 @@ suite('EasterEggs', '5. Zero-blur canvas, wiring, print/reduced-motion isolation
 
     const css = readRootFile('src/content/styles.css');
     assert.ok(css.includes('#ff-ee-server-down') && css.includes('.ff-ee-game-shell') && css.includes('.ff-ee-overlay[hidden]'), 'styles.css must define Skin A styles & [hidden] guard');
+    assert.ok(css.includes('body.ff-ee-server-down-body') && css.includes('body.ff-ee-server-down-body #ff-update-note'), 'styles.css must reset body margin & hide update note on 5xx pages');
     assert.ok(css.includes('prefers-reduced-motion: reduce') && css.includes('.ff-switch.ff-ee-wiggle'), 'styles.css must guard wiggle under reduced motion');
     const printIdx = css.indexOf('.ff-update-note,');
     const printSlice = css.slice(printIdx, printIdx + 400);
     assert.ok(printSlice.includes('.ff-toast') && printSlice.includes('#ff-ee-server-down') && printSlice.includes('.ff-ee-game-shell'), 'styles.css @media print must hide EE elements and toasts');
+
+    // Race-condition & lifecycle guard checks
+    assert.ok(src.includes('isGamePlaying'), 'ff-easter-eggs.js must export isGamePlaying');
+    assert.ok(src.includes('visibilityState') && src.includes('isLoginPage'), 'Late-night toast must gate on visibilityState & skip /login');
+    assert.ok(src.includes('isOutsideInteractiveControl') && src.includes('focusin') && src.includes('.ff-ee-hide-btn'), 'Keyboard handler must yield to focused controls & hide button');
+    assert.ok(src.includes('ff-ee-server-down-body') && src.includes('ff-ee-server-down-body--raw'), 'Server-down page must manage body margin/raw classes');
+    assert.ok(src.includes('chrome.storage.onChanged') && src.includes('safeStored'), 'High score must use read-max-write & cross-tab sync');
+    const contentSrcCheck = readRootFile('src/content/content.js');
+    assert.ok(contentSrcCheck.includes('ffEasterEggs.isGamePlaying'), 'content.js must protect active Empty Marks runs during background sync');
 });
 
 // ── Runner ───────────────────────────────────────────────────────────────

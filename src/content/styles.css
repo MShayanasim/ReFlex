@@ -8384,6 +8384,22 @@ html.ff-dark .ff-ee-ghost-btn:hover {
 }
 
 /* Server-Down Fallback Recovery Card (HTTP 500/502/503/504/52x) */
+body.ff-ee-server-down-body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #f8fafc !important;
+}
+html.ff-dark body.ff-ee-server-down-body {
+    background: #081020 !important;
+}
+body.ff-ee-server-down-body.ff-ee-server-down-body--raw,
+html.ff-dark body.ff-ee-server-down-body.ff-ee-server-down-body--raw {
+    background: #ffffff !important;
+    color: #111827 !important;
+}
+body.ff-ee-server-down-body #ff-update-note {
+    display: none !important;
+}
 #ff-ee-server-down.ff-ee-server-down {
     min-height: 100vh;
     width: 100%;
