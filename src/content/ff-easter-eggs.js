@@ -731,13 +731,20 @@
         return typeof stored === 'string' && HASH_KEY_RE.test(stored) ? stored : null;
     }
 
+    function isPopupContext() {
+        return Boolean(document.documentElement && document.documentElement.dataset && document.documentElement.dataset.ffEeNoAutoboot === '1');
+    }
+
     function resolveActiveStudentHash() {
+        if (isPopupContext()) return _activeStudentHash || getLastKnownStudentHash();
         if (!isAuthenticatedFlexPage()) return null;
         let rawId = null;
         try { rawId = typeof window.ffGetCurrentStudentId === 'function' ? window.ffGetCurrentStudentId() : null; } catch (e) {}
         const hash = hashStudentKey(rawId || extractStudentIdDirect());
         if (hash && safeStorageGet(window.localStorage, LAST_STUDENT_HASH_KEY) !== hash) {
             safeStorageSet(window.localStorage, LAST_STUDENT_HASH_KEY, hash);
+            const store = typeof chrome !== 'undefined' && chrome.storage ? chrome.storage.local : null;
+            chromeStorageWrite(store, LAST_STUDENT_HASH_KEY, hash, false);
         }
         return hash;
     }
@@ -871,7 +878,7 @@
 
         _storageBusy = true;
         const gen = _syncGen;
-        readLocalAndSyncParallel([DINO_BEST_MAP_KEY, DINO_PENDING_KEY, DINO_LEGACY_BEST_KEY], [DINO_BEST_MAP_KEY], ({ localData, syncData, syncAvailable }) => {
+        readLocalAndSyncParallel([DINO_BEST_MAP_KEY, DINO_PENDING_KEY, DINO_LEGACY_BEST_KEY, LAST_STUDENT_HASH_KEY], [DINO_BEST_MAP_KEY], ({ localData, syncData, syncAvailable }) => {
             if (gen !== _syncGen) return;
             const rawLocalMirror = readLocalJsonMirror(DINO_BEST_MAP_KEY);
             const chromeLocalMap = sanitizeScoreMap(localData[DINO_BEST_MAP_KEY]);
@@ -901,6 +908,9 @@
                 chromeStorageWrite(store && store.local, DINO_LEGACY_BEST_KEY, null, true);
             }
             if (syncAvailable) safeStorageSet(window.sessionStorage, SESSION_SYNCED_HASH_KEY, hash);
+            if (!isPopupContext() && localData[LAST_STUDENT_HASH_KEY] !== hash) {
+                chromeStorageWrite(store && store.local, LAST_STUDENT_HASH_KEY, hash, false);
+            }
             _bestLoaded = true;
             if (plan.activeBest > _bestScore) syncHigherBestScore(plan.activeBest);
             _storageBusy = false;
@@ -2039,15 +2049,44 @@
         }
     }
 
+    function mountPopupGame(container, opts) {
+        bindBestScoreSyncListeners();
+        try {
+            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local && typeof chrome.storage.local.get === 'function') {
+                chrome.storage.local.get([LAST_STUDENT_HASH_KEY, 'ff_active_student_id', 'ff_remember_meta'], (data) => {
+                    if (chrome.runtime && chrome.runtime.lastError) return;
+                    const storedHash = data && typeof data[LAST_STUDENT_HASH_KEY] === 'string' && HASH_KEY_RE.test(data[LAST_STUDENT_HASH_KEY])
+                        ? data[LAST_STUDENT_HASH_KEY]
+                        : null;
+                    const h = storedHash
+                        || hashStudentKey(data && data.ff_active_student_id)
+                        || hashStudentKey(data && data.ff_remember_meta && data.ff_remember_meta.roll);
+                    if (h) {
+                        if (safeStorageGet(window.localStorage, LAST_STUDENT_HASH_KEY) !== h) {
+                            safeStorageSet(window.localStorage, LAST_STUDENT_HASH_KEY, h);
+                        }
+                        _activeStudentHash = h;
+                        if (_game) loadBestScore();
+                    }
+                });
+            }
+        } catch (e) {}
+        return mountDinoGame(container, opts);
+    }
+
     window.ffEasterEggs = {
         init,
         onNavChange,
         onUiToggle,
         mountEmptyMarksGameTrigger,
+        mountPopupGame,
+        stopGame,
         isGamePlaying,
         tearDown
     };
 
-    // Self-boot so 5xx HTML pages still get recovery UI even when portal shell scripts exit early
-    init();
+    // Self-boot on Flex pages (including 5xx recovery); skipped in popup.html
+    if (!isPopupContext()) {
+        init();
+    }
 })();

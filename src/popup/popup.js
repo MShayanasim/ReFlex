@@ -152,6 +152,39 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
 
+    // Top-left Campus Run mini-game toggle
+    const playGameBtn = document.getElementById('playGameBtn');
+    const popupGameSlot = document.getElementById('popupGameSlot');
+
+    function closePopupGame() {
+        document.body.classList.remove('ff-ee-popup-playing');
+        if (playGameBtn) playGameBtn.classList.remove('is-active');
+        if (window.ffEasterEggs && typeof window.ffEasterEggs.stopGame === 'function') {
+            window.ffEasterEggs.stopGame();
+        }
+        if (popupGameSlot) popupGameSlot.innerHTML = '';
+    }
+
+    if (playGameBtn && popupGameSlot) {
+        playGameBtn.addEventListener('click', () => {
+            if (document.body.classList.contains('ff-ee-popup-playing')) {
+                closePopupGame();
+                return;
+            }
+            if (!window.ffEasterEggs || typeof window.ffEasterEggs.mountPopupGame !== 'function') return;
+            document.body.classList.add('ff-ee-popup-playing');
+            playGameBtn.classList.add('is-active');
+            popupGameSlot.innerHTML = '';
+            const mounted = window.ffEasterEggs.mountPopupGame(popupGameSlot, {
+                onHide: closePopupGame
+            });
+            if (mounted && mounted.shell) {
+                mounted.engaged = true;
+                try { mounted.shell.focus({ preventScroll: true }); } catch (e) {}
+            }
+        });
+    }
+
     // Replay Tutorial logic
     const replayBtn = document.getElementById('replayBtn');
     const replayNotice = document.getElementById('replayNotice');

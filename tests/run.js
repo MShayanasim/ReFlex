@@ -4586,6 +4586,11 @@ suite('EasterEggs', '7. Phone-only two-zone touch controls & desktop isolation',
 
     // Static wiring & CSS media gate checks
     assert.ok(src.includes('isPhoneTouchDevice') && src.includes('activeDuckPointers') && src.includes('activeJumpPointers') && src.includes('holdingJump') && src.includes('pointercancel'), 'ff-easter-eggs.js must wire phone detection, hold-to-jump & multi-touch cleanup');
+    assert.ok(src.includes('mountPopupGame') && src.includes('ffEeNoAutoboot'), 'ff-easter-eggs.js must export mountPopupGame & guard autoboot in popup');
+    const popupHtml = readRootFile('src/popup/popup.html');
+    const popupJs = readRootFile('src/popup/popup.js');
+    assert.ok(popupHtml.includes('id="playGameBtn"') && popupHtml.includes('data-ff-ee-no-autoboot="1"') && popupHtml.includes('../content/ff-easter-eggs.js'), 'popup.html must mount top-left game button & load ff-easter-eggs.js without autoboot');
+    assert.ok(popupJs.includes('mountPopupGame') && popupJs.includes('closePopupGame'), 'popup.js must wire top-left Campus Run toggle');
     assert.ok(src.includes('ff-ee-phone-zones') && src.includes('ff-ee-touch-zones'), 'ff-easter-eggs.js must mount phone-only touch zone classes');
     const css = readRootFile('src/content/styles.css');
     assert.ok(css.includes('@media (pointer: coarse) and (hover: none)'), 'styles.css must strictly gate touch zones to coarse + hover:none devices');
