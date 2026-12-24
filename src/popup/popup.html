@@ -100,7 +100,7 @@
         }
 
         body.ff-ee-popup-playing {
-            width: min(520px, 100vw);
+            width: 520px;
             box-sizing: border-box;
             padding: 16px 20px 18px;
         }
@@ -224,6 +224,7 @@
         .ff-ee-hint { margin-top: 8px; text-align: center; font-size: 12px; color: #94A3B8; opacity: 0.8; }
         .ff-ee-milestone[hidden], .ff-ee-overlay[hidden], .ff-ee-touch-zones[hidden], .ff-ee-stamp[hidden] { display: none !important; }
         @media (pointer: coarse) and (hover: none) {
+            body.ff-ee-popup-playing { width: 100%; max-width: 520px; }
             .ff-ee-viewport.ff-ee-phone-zones { touch-action: none; -webkit-touch-callout: none; }
             .ff-ee-viewport.ff-ee-phone-zones .ff-ee-touch-zones { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; pointer-events: none; z-index: 2; }
             .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone { display: flex; align-items: flex-end; justify-content: center; padding-bottom: 14px; animation: ff-ee-zone-flicker 1.8s ease-in-out infinite; }
