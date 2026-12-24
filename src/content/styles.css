@@ -8193,6 +8193,7 @@ html.ff-dark .ff-ee-hide-btn:hover {
     top: 10px;
     left: 10px;
     right: 10px;
+    z-index: 4;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -8246,6 +8247,7 @@ html.ff-dark .ff-ee-hud-gold {
     position: absolute;
     top: 32px;
     right: 10px;
+    z-index: 4;
     pointer-events: none;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 12px;
@@ -8270,6 +8272,7 @@ html.ff-dark .ff-ee-milestone.ff-ee-milestone--gold {
 .ff-ee-overlay {
     position: absolute;
     inset: 0;
+    z-index: 3;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -8299,6 +8302,66 @@ html.ff-dark .ff-ee-server-card .ff-ee-overlay {
 }
 .ff-ee-overlay[hidden] {
     display: none !important;
+}
+.ff-ee-touch-zones[hidden] {
+    display: none !important;
+}
+
+@media (pointer: coarse) and (hover: none) {
+    .ff-ee-viewport.ff-ee-phone-zones {
+        touch-action: none;
+        -webkit-touch-callout: none;
+    }
+    .ff-ee-viewport.ff-ee-phone-zones .ff-ee-touch-zones {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        pointer-events: none;
+        z-index: 2;
+    }
+    .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone {
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        padding-bottom: 14px;
+        animation: ff-ee-zone-flicker 1.8s ease-in-out infinite;
+    }
+    .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone--duck {
+        background: rgba(37, 99, 235, 0.09);
+        border-right: 1px dashed rgba(37, 99, 235, 0.35);
+    }
+    html.ff-dark .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone--duck {
+        background: rgba(56, 189, 248, 0.12);
+        border-right-color: rgba(56, 189, 248, 0.35);
+    }
+    .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone--jump {
+        background: rgba(5, 150, 105, 0.09);
+        animation-delay: 0.9s;
+    }
+    html.ff-dark .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone--jump {
+        background: rgba(52, 211, 153, 0.12);
+    }
+    .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone-label {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.85);
+        color: #1e293b;
+        border: 1px solid rgba(100, 116, 139, 0.28);
+    }
+    html.ff-dark .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone-label {
+        background: rgba(13, 24, 43, 0.86);
+        color: #F4EDE0;
+        border-color: rgba(148, 163, 184, 0.32);
+    }
+    @keyframes ff-ee-zone-flicker {
+        0%, 100% { opacity: 0.28; }
+        50% { opacity: 0.95; }
+    }
 }
 
 .ff-ee-stamp {
@@ -8515,5 +8578,9 @@ html.ff-dark .ff-ee-retry-btn {
 @media (prefers-reduced-motion: reduce) {
     .ff-switch.ff-ee-wiggle {
         animation: none !important;
+    }
+    .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone {
+        animation: none !important;
+        opacity: 0.75;
     }
 }

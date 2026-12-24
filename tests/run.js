@@ -4303,9 +4303,294 @@ suite('EasterEggs', '5. Zero-blur canvas, wiring, print/reduced-motion isolation
     assert.ok(src.includes('visibilityState') && src.includes('isLoginPage'), 'Late-night toast must gate on visibilityState & skip /login');
     assert.ok(src.includes('isOutsideInteractiveControl') && src.includes('focusin') && src.includes('.ff-ee-hide-btn'), 'Keyboard handler must yield to focused controls & hide button');
     assert.ok(src.includes('ff-ee-server-down-body') && src.includes('ff-ee-server-down-body--raw'), 'Server-down page must manage body margin/raw classes');
-    assert.ok(src.includes('chrome.storage.onChanged') && src.includes('safeStored'), 'High score must use read-max-write & cross-tab sync');
+    assert.ok(src.includes('chrome.storage.onChanged') && src.includes('chrome.storage.sync') && src.includes("area === 'sync'"), 'High score must use chrome.storage.sync & cross-device listener');
+    assert.ok(src.includes('ff_ee_dino_best_map') && src.includes('ff_ee_dino_best_pending') && src.includes('ff_ee_synced_hash'), 'Option B storage keys must be defined');
+    assert.ok(src.includes('_syncGen') && src.includes('resolveActiveStudentHash') && src.includes('planScopedBestScoreSync') && src.includes('mergeBestScoreMaps'), 'Option B sync guards and helpers must be wired');
     const contentSrcCheck = readRootFile('src/content/content.js');
     assert.ok(contentSrcCheck.includes('ffEasterEggs.isGamePlaying'), 'content.js must protect active Empty Marks runs during background sync');
+});
+
+suite('EasterEggs', '6. Option B per-student hashed high-score sync, friend isolation & edge cases', () => {
+    const { helpers } = loadEasterEggHelpers();
+
+    // 1. Canonicalization & FNV-1a alias parity
+    assert.strictEqual(helpers.canonicalizeStudentId('25K-0557'), 'k250557');
+    assert.strictEqual(helpers.canonicalizeStudentId('k250557@nu.edu.pk'), 'k250557');
+    assert.strictEqual(helpers.canonicalizeStudentId('  25k0557  '), 'k250557');
+    assert.strictEqual(helpers.canonicalizeStudentId('default'), null);
+    assert.strictEqual(helpers.canonicalizeStudentId('student'), null);
+    assert.strictEqual(helpers.canonicalizeStudentId('user'), null);
+    assert.strictEqual(helpers.canonicalizeStudentId(''), null);
+    assert.strictEqual(helpers.canonicalizeStudentId(null), null);
+
+    const hashA = helpers.hashStudentKey('25K-0557');
+    const hashAEmail = helpers.hashStudentKey('k250557@nu.edu.pk');
+    const hashB = helpers.hashStudentKey('24K-0002');
+    assert.ok(/^[0-9a-f]{8}$/.test(hashA), 'Hash must be 8-char lowercase hex');
+    assert.strictEqual(hashA, hashAEmail, 'Roll number and email must hash identically');
+    assert.notStrictEqual(hashA, hashB, 'Distinct students must produce distinct hashes');
+    assert.strictEqual(helpers.hashStudentKey('default'), null);
+
+    // 2. Sanitization blocks prototype pollution, non-hex keys & bad scores; accepts bare ints
+    const rawDirty = JSON.parse('{"__proto__":[999,1],"constructor":[888,2],"prototype":[777,3],"badkey":[666,4],"' + hashA + '":420.9,"' + hashB + '":[99999999,10],"00000001":[-5,1],"00000002":[0,1],"00000003":"oops","00000004":{}}');
+    const cleaned = helpers.sanitizeScoreMap(rawDirty);
+    assert.strictEqual(Object.keys(cleaned).length, 2);
+    assert.strictEqual(cleaned[hashA][0], 420);
+    assert.strictEqual(cleaned[hashA][1], 0);
+    assert.strictEqual(cleaned[hashB][0], 9999999);
+    assert.strictEqual(cleaned[hashB][1], 10);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(cleaned, 'badkey'), false);
+
+    // 3. CRDT merge preserves sibling keys and picks max score (tie-break max recencyDay)
+    const mA = { [hashA]: [500, 10], [hashB]: [300, 5] };
+    const mB = { [hashA]: [500, 12], '11111111': [700, 9] };
+    const merged = helpers.mergeBestScoreMaps(mA, mB);
+    assert.strictEqual(merged[hashA][0], 500);
+    assert.strictEqual(merged[hashA][1], 12);
+    assert.strictEqual(merged[hashB][0], 300);
+    assert.strictEqual(merged['11111111'][0], 700);
+
+    // 4. Prune caps at 6 entries, ALWAYS protects activeHash, evicts oldest recencyDay then lowest score
+    const crowded = {
+        [hashA]: [50, 1],       // oldest & lowest, MUST survive because activeHash
+        '0000000a': [900, 2],   // oldest non-active -> evicted first
+        '0000000b': [400, 3],   // second oldest, lower score -> evicted second
+        '0000000c': [450, 3],   // survives
+        '0000000d': [600, 4],   // survives
+        '0000000e': [700, 5],   // survives
+        '0000000f': [800, 6],   // survives
+        '00000010': [850, 7]    // survives
+    };
+    const pruned = helpers.pruneBestScoreMap(crowded, hashA, 6);
+    assert.strictEqual(Object.keys(pruned).length, 6);
+    assert.ok(pruned[hashA] && pruned[hashA][0] === 50, 'Active student must never be evicted');
+    assert.strictEqual(pruned['0000000a'], undefined, 'Oldest non-active entry must be evicted');
+    assert.strictEqual(pruned['0000000b'], undefined, 'Tie-break by lowest score among oldest non-active');
+    assert.ok(pruned['0000000c'] && pruned['00000010']);
+
+    // 5. planScopedBestScoreSync matrix
+    // 5a. Steady-state equal maps on a later day -> 0 writes!
+    const steady = helpers.planScopedBestScoreSync({
+        localMap: { [hashA]: [640, 100] },
+        syncMap: { [hashA]: [640, 100] },
+        pendingMap: {},
+        legacyScore: 0,
+        activeHash: hashA,
+        candidateScore: 0,
+        todayDay: 107
+    });
+    assert.strictEqual(steady.writeLocal, false);
+    assert.strictEqual(steady.writeSync, false);
+    assert.strictEqual(steady.writePending, false);
+    assert.strictEqual(steady.clearLegacy, false);
+    assert.strictEqual(steady.activeBest, 640);
+
+    // 5b. Empty maps & 0 score -> 0 writes
+    const emptyPlan = helpers.planScopedBestScoreSync({
+        localMap: {},
+        syncMap: {},
+        pendingMap: {},
+        legacyScore: 0,
+        activeHash: hashA,
+        candidateScore: 0,
+        todayDay: 107
+    });
+    assert.strictEqual(emptyPlan.writeLocal, false);
+    assert.strictEqual(emptyPlan.writeSync, false);
+    assert.strictEqual(emptyPlan.writePending, false);
+    assert.strictEqual(emptyPlan.activeBest, 0);
+
+    // 5c. Post-login local > sync -> push to sync only
+    const localHigher = helpers.planScopedBestScoreSync({
+        localMap: { [hashA]: [1200, 105] },
+        syncMap: { [hashA]: [450, 100] },
+        pendingMap: {},
+        legacyScore: 0,
+        activeHash: hashA,
+        candidateScore: 0,
+        todayDay: 107
+    });
+    assert.strictEqual(localHigher.writeLocal, false);
+    assert.strictEqual(localHigher.writeSync, true);
+    assert.strictEqual(localHigher.activeBest, 1200);
+    assert.strictEqual(localHigher.nextSyncMap[hashA][0], 1200);
+
+    // 5d. Post-login sync > local -> pull to local only
+    const syncHigher = helpers.planScopedBestScoreSync({
+        localMap: { [hashA]: [300, 100] },
+        syncMap: { [hashA]: [980, 106] },
+        pendingMap: {},
+        legacyScore: 0,
+        activeHash: hashA,
+        candidateScore: 0,
+        todayDay: 107
+    });
+    assert.strictEqual(syncHigher.writeLocal, true);
+    assert.strictEqual(syncHigher.writeSync, false);
+    assert.strictEqual(syncHigher.activeBest, 980);
+    assert.strictEqual(syncHigher.nextLocalMap[hashA][0], 980);
+
+    // 5e. Friend (hashB) logs in while Owner's 503 pending[hashA]=820 exists -> full isolation!
+    const friendVisit = helpers.planScopedBestScoreSync({
+        localMap: { [hashA]: [500, 100] },
+        syncMap: { [hashA]: [500, 100] },
+        pendingMap: { [hashA]: 820 },
+        legacyScore: 0,
+        activeHash: hashB,
+        candidateScore: 0,
+        todayDay: 108
+    });
+    assert.strictEqual(friendVisit.activeBest, 0, 'Friend must not inherit owner score');
+    assert.strictEqual(friendVisit.nextPendingMap[hashA], 820, 'Owner pending 503 score must remain untouched');
+    assert.strictEqual(friendVisit.writePending, false);
+    assert.strictEqual(friendVisit.nextSyncMap[hashA][0], 500, 'Owner synced score must remain untouched');
+
+    // 5f. Owner (hashA) later returns -> claims pending[hashA]=820, pushes to sync, clears only hashA
+    const ownerReturn = helpers.planScopedBestScoreSync({
+        localMap: { [hashA]: [500, 100], [hashB]: [120, 108] },
+        syncMap: { [hashA]: [500, 100], [hashB]: [120, 108] },
+        pendingMap: { [hashA]: 820, [hashB]: 250 },
+        legacyScore: 0,
+        activeHash: hashA,
+        candidateScore: 0,
+        todayDay: 109
+    });
+    assert.strictEqual(ownerReturn.activeBest, 820);
+    assert.strictEqual(ownerReturn.writeLocal, true);
+    assert.strictEqual(ownerReturn.writeSync, true);
+    assert.strictEqual(ownerReturn.writePending, true);
+    assert.strictEqual(ownerReturn.nextPendingMap[hashA], undefined, 'Claimed owner pending key must be deleted');
+    assert.strictEqual(ownerReturn.nextPendingMap[hashB], 250, 'Friend pending key must remain intact');
+
+    // 5g. First-ever visit 503 ('_') claimed once by first authed student and cleared
+    const anonClaim = helpers.planScopedBestScoreSync({
+        localMap: {},
+        syncMap: {},
+        pendingMap: { _: 310 },
+        legacyScore: 0,
+        activeHash: hashA,
+        candidateScore: 0,
+        todayDay: 110
+    });
+    assert.strictEqual(anonClaim.activeBest, 310);
+    assert.strictEqual(anonClaim.writePending, true);
+    assert.strictEqual(anonClaim.nextPendingMap._, undefined);
+    assert.strictEqual(anonClaim.writeSync, true);
+
+    // 5h. Legacy ff_ee_dino_best migrated once to activeHash and flagged for removal
+    const legacyMig = helpers.planScopedBestScoreSync({
+        localMap: {},
+        syncMap: {},
+        pendingMap: {},
+        legacyScore: 540,
+        activeHash: hashA,
+        candidateScore: 0,
+        todayDay: 111
+    });
+    assert.strictEqual(legacyMig.activeBest, 540);
+    assert.strictEqual(legacyMig.clearLegacy, true);
+    assert.strictEqual(legacyMig.writeLocal, true);
+    assert.strictEqual(legacyMig.writeSync, true);
+    assert.strictEqual(legacyMig.nextSyncMap[hashA][0], 540);
+});
+
+suite('EasterEggs', '7. Phone-only two-zone touch controls & desktop isolation', () => {
+    const { helpers, src } = loadEasterEggHelpers();
+
+    // Device gate: strictly false on desktop Chrome, Firefox, Windows touchscreen laptops & large tablets
+    assert.strictEqual(
+        helpers.isPhoneTouchEnvironment({ coarsePointer: false, hoverNone: false, maxTouchPoints: 0, mobileUa: false, shortSide: 1080 }),
+        false,
+        'Desktop Chrome mouse must stay disabled'
+    );
+    assert.strictEqual(
+        helpers.isPhoneTouchEnvironment({ coarsePointer: false, hoverNone: false, maxTouchPoints: 10, mobileUa: false, shortSide: 900 }),
+        false,
+        'Windows touchscreen laptop must stay disabled'
+    );
+    assert.strictEqual(
+        helpers.isPhoneTouchEnvironment({ coarsePointer: false, hoverNone: false, maxTouchPoints: 0, mobileUa: false, shortSide: 768 }),
+        false,
+        'Desktop Firefox must stay disabled'
+    );
+    assert.strictEqual(
+        helpers.isPhoneTouchEnvironment({ coarsePointer: true, hoverNone: true, maxTouchPoints: 5, mobileUa: false, shortSide: 1024 }),
+        false,
+        'Large tablet without mobile UA must stay disabled'
+    );
+    assert.strictEqual(
+        helpers.isPhoneTouchEnvironment({ coarsePointer: true, hoverNone: true, maxTouchPoints: 5, mobileUa: true, shortSide: 390 }),
+        true,
+        'Android/iOS phone portrait must enable two-zone touch controls'
+    );
+    assert.strictEqual(
+        helpers.isPhoneTouchEnvironment({ coarsePointer: true, hoverNone: true, maxTouchPoints: 5, mobileUa: false, shortSide: 390 }),
+        true,
+        'Phone in Desktop-Site / landscape mode (shortSide <= 600) must enable two-zone touch controls'
+    );
+    assert.strictEqual(helpers.isPhoneTouchEnvironment(null), false);
+
+    // Zone classifier: left half = duck, right half / midpoint / invalid = jump
+    assert.strictEqual(helpers.classifyTouchZone(10, 0, 360), 'duck');
+    assert.strictEqual(helpers.classifyTouchZone(179, 0, 360), 'duck');
+    assert.strictEqual(helpers.classifyTouchZone(180, 0, 360), 'jump');
+    assert.strictEqual(helpers.classifyTouchZone(350, 0, 360), 'jump');
+    assert.strictEqual(helpers.classifyTouchZone(140, 100, 200), 'duck');
+    assert.strictEqual(helpers.classifyTouchZone(210, 100, 200), 'jump');
+    assert.strictEqual(helpers.classifyTouchZone(50, 0, 0), 'jump');
+    assert.strictEqual(helpers.classifyTouchZone(50, 0, -10), 'jump');
+    assert.strictEqual(helpers.classifyTouchZone(NaN, 0, 360), 'jump');
+
+    // Smooth hold-to-jump without mid-air double jump
+    const holdSt = helpers.createDinoState(0);
+    holdSt.status = 'playing';
+    holdSt.holdingJump = true;
+    helpers.stepDinoRunner(holdSt, 1);
+    assert.strictEqual(holdSt.onGround, false, 'Holding jump on ground must launch immediately');
+    let prevVy = holdSt.vy;
+    let landedOnce = false;
+    let relaunched = false;
+    for (let i = 0; i < 60; i++) {
+        helpers.stepDinoRunner(holdSt, 1);
+        if (!landedOnce) {
+            if (holdSt.onGround) {
+                landedOnce = true;
+            } else {
+                assert.ok(holdSt.vy < prevVy, 'Must never double-jump mid-air while holding jump');
+                prevVy = holdSt.vy;
+            }
+        } else if (!holdSt.onGround && holdSt.vy > 0) {
+            relaunched = true;
+            break;
+        }
+    }
+    assert.ok(landedOnce && relaunched, 'Holding jump must smoothly re-jump on landing without double-jumping');
+
+    // Releasing hold mid-air lands cleanly and stays grounded
+    holdSt.holdingJump = false;
+    for (let i = 0; i < 60; i++) helpers.stepDinoRunner(holdSt, 1);
+    assert.strictEqual(holdSt.onGround, true);
+    assert.strictEqual(holdSt.yOffset, 0);
+
+    // Continuous stunt-hop while holding both duck & jump stays lower than normal hop
+    const stuntHold = helpers.createDinoState(0);
+    stuntHold.status = 'playing';
+    stuntHold.holdingJump = true;
+    stuntHold.ducking = true;
+    let stuntHoldApex = 0;
+    for (let i = 0; i < 45; i++) {
+        helpers.stepDinoRunner(stuntHold, 1);
+        if (stuntHold.yOffset > stuntHoldApex) stuntHoldApex = stuntHold.yOffset;
+    }
+    assert.ok(stuntHoldApex > 20 && stuntHoldApex < 75, `Held stunt-hop (${stuntHoldApex}) should stay compact`);
+
+    // Static wiring & CSS media gate checks
+    assert.ok(src.includes('isPhoneTouchDevice') && src.includes('activeDuckPointers') && src.includes('activeJumpPointers') && src.includes('holdingJump') && src.includes('pointercancel'), 'ff-easter-eggs.js must wire phone detection, hold-to-jump & multi-touch cleanup');
+    assert.ok(src.includes('ff-ee-phone-zones') && src.includes('ff-ee-touch-zones'), 'ff-easter-eggs.js must mount phone-only touch zone classes');
+    const css = readRootFile('src/content/styles.css');
+    assert.ok(css.includes('@media (pointer: coarse) and (hover: none)'), 'styles.css must strictly gate touch zones to coarse + hover:none devices');
+    assert.ok(css.includes('.ff-ee-touch-zones[hidden]') && css.includes('ff-ee-zone-flicker'), 'styles.css must define [hidden] guard & flicker keyframes');
+    assert.ok(css.includes('.ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone'), 'styles.css must scope zone rules & reduced-motion override');
 });
 
 // ── Runner ───────────────────────────────────────────────────────────────

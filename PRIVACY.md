@@ -70,6 +70,7 @@ ReFlex uses browser extension storage to persist:
 | GPA Planner & CGPA projections | Saves local target-grade selections, CGPA baseline cache, and display toggles | `local` |
 | Transcript credit-hour & course cache | Powers GPA Planner, CGPA projection, and attendance helpers | `local` |
 | Transcript celebration letters | Tracks unlocked or viewed semester letters locally | `local` |
+| Campus Run high score | Syncs mini-game high scores across devices using a one-way anonymized key (no roll number or email stored) | `sync`, with local fallback |
 | Sidebar & release-notice state | Remembers sidebar layout, cached Marks route, and dismissed update notes | `local` / `localStorage` |
 | Tutorial status | Avoids replaying the first-time tutorial unnecessarily | `local` |
 | Optional Flex Auto Sign-In vault | Stores `AES-256-GCM` encrypted Flex Roll No./password (key in isolated `IndexedDB`, `extractable: false`) and active Roll No. indicator when "Remember me" is checked; cleared on manual Logout or popup disable | `local` / `IndexedDB` |
