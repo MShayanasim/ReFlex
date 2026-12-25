@@ -701,7 +701,7 @@
             if (hasSeenNightGreetingToday(freshKey)) return;
             if (document.querySelector('.ff-toast')) return;
 
-            window.ffShowToast(pickLateNightMessage(freshNow), 'info');
+            window.ffShowToast(pickLateNightMessage(freshNow), 'info', 5500);
             markNightGreetingSeen(freshKey);
         }, 900);
     }

@@ -383,7 +383,7 @@ function getThemeIconSvg(isDark) {
     return `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>`;
 }
 
-function ffShowToast(message, type = 'info') {
+function ffShowToast(message, type = 'info', durationMs = 3600) {
     document.querySelectorAll('.ff-toast').forEach(t => t.remove());
     const toast = document.createElement('div');
     toast.className = `ff-toast ff-toast-${type}`;
@@ -391,10 +391,11 @@ function ffShowToast(message, type = 'info') {
     toast.textContent = message;
     document.body.appendChild(toast);
     requestAnimationFrame(() => toast.classList.add('open'));
+    const wait = typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 3600;
     setTimeout(() => {
         toast.classList.remove('open');
         setTimeout(() => toast.remove(), 220);
-    }, 3600);
+    }, wait);
 }
 window.ffShowToast = ffShowToast;
 
@@ -1563,15 +1564,16 @@ window.ffInitLoginAutoSignIn = ffInitLoginAutoSignIn;
 // ══════════════════════════════════════════════════════════════════════════
 
 const FF_UPDATE_CONFIG = {
-    versionKey: 'v340',
-    storageKey: 'ff_update_v340_note_dismissed',
-    pillText: "🎉 What's New in v3.4",
+    versionKey: 'v330',
+    storageKey: 'ff_update_v330_note_dismissed',
+    pillText: "🎉 What's New in v3.3",
     pillCta: "See updates &rarr;",
-    badgeText: "🎉 WHAT'S NEW IN v3.4",
-    subtitle: "ReFlex has been updated to v3.4!",
+    badgeText: "🎉 WHAT'S NEW IN v3.3",
+    subtitle: "ReFlex has been updated to v3.3!",
     highlights: [
-        { title: "Campus Run Mini-Game:", desc: "Play anytime from the ReFlex popup (top-left gamepad icon), on empty semesters, or when Flex is down." },
-        { title: "Hidden Easter Eggs:", desc: "A couple of quiet surprises are tucked around Flex — keep an eye out!" }
+        { title: "All-New Transcript Tab:", desc: "Cleaner bento cards with What-If grades and Marks prediction." },
+        { title: "Smooth Trend Bar:", desc: "Expandable GPA trend graph that animates live as grades change." },
+        { title: "Past Semesters Archive:", desc: "Load previous Marks semesters (from Spring 2026 onward)." }
     ],
     feedbackUrl: "https://tally.so/r/5BJ0lv"
 };
