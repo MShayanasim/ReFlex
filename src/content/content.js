@@ -3278,12 +3278,12 @@ function computeCourseStats(course) {
 
     const overallPct = gradedWeight > 0 ? (totalObtained / gradedWeight * 100) : 0;
     const classAvgPct = avgGradedWeight > 0 ? (totalAvgObtained / avgGradedWeight * 100) : 0;
-    const isFullyGraded = gradedWeight > 99.9;
+    const isFullyGraded = gradedWeight >= 99.8 - 1e-6;
     if (isFullyGraded && gradedWeight < 100) {
         totalObtained = overallPct;
         gradedWeight = 100;
     }
-    if (avgGradedWeight > 99.9 && avgGradedWeight < 100) {
+    if (avgGradedWeight >= 99.8 - 1e-6 && avgGradedWeight < 100) {
         totalAvgObtained = classAvgPct;
         avgGradedWeight = 100;
     }
@@ -4118,6 +4118,17 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         const clampedPct = Math.min(Math.max(overallPct, 0), 100).toFixed(1);
         const clampedAvgPct = Math.min(Math.max(classAvgPct, 0), 100).toFixed(1);
         const isInitialActive = idx === activeCourse;
+        const _quipNow = new Date();
+        const quipDateKey = `${_quipNow.getFullYear()}-${String(_quipNow.getMonth() + 1).padStart(2, '0')}-${String(_quipNow.getDate()).padStart(2, '0')}`;
+        const gradeQuip = window.ffEasterEggs?.getMarksGradeQuip?.(
+            tier.label,
+            gradedWeight,
+            ungradedWeight,
+            `${code || displayName}:${tier.label}:${quipDateKey}`
+        ) || '';
+        const gradeQuipTone = gradeQuip
+            ? (window.ffEasterEggs?.getMarksGradeQuipTone?.(tier.label, gradedWeight, ungradedWeight) || 'neutral')
+            : 'neutral';
 
         overallCard.innerHTML = `
             <h3 style="margin-top: 0; margin-bottom: 16px; font-size: 1.4rem; font-weight: 600;">${esc(displayName)}</h3>
@@ -4135,6 +4146,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                     <strong>${classAvgPct.toFixed(2)}%</strong>
                 </div>` : ''}
             </div>
+            ${gradeQuip ? `<div class="ff-grade-quip" data-quip-tone="${gradeQuipTone}">${esc(gradeQuip)}</div>` : ''}
             <div class="ff-bar-wrapper">
                 <div class="ff-bar-track">
                     <div class="ff-bar-fill" style="width:${isInitialActive ? '0%' : clampedPct + '%'}" data-pct="${clampedPct}"></div>
@@ -4156,6 +4168,11 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             </div>
 
         `;
+
+        if (gradeQuip) {
+            const quipEl = overallCard.querySelector('.ff-grade-quip');
+            if (quipEl) window.ffEasterEggs?.syncMarksGradeQuip?.(quipEl, gradeQuip, gradeQuipTone);
+        }
 
         // GPA projection row
         const gpaRow = buildGpaProjectionRow(overallPct, gradedWeight, ungradedWeight);
@@ -4474,6 +4491,7 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
         const {
             totalObtained,
             gradedWeight,
+            ungradedWeight,
             totalAvgObtained,
             avgGradedWeight,
             overallPct
@@ -4495,6 +4513,43 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
                 badge.style.color = gs.text;
                 badge.innerHTML = `${tier.label} &nbsp;&middot;&nbsp; ${tier.gpa.toFixed(2)} GPA`;
             }
+        }
+
+        // Update grade quip in-place if grade or completion state changed
+        const _quipNow = new Date();
+        const quipDateKey = `${_quipNow.getFullYear()}-${String(_quipNow.getMonth() + 1).padStart(2, '0')}-${String(_quipNow.getDate()).padStart(2, '0')}`;
+        const courseKeyMatch = (course.courseName || '').match(/^([A-Z]{2,4}\d{4})/i);
+        const courseKey = courseKeyMatch ? courseKeyMatch[1] : (course.courseName || '').substring(0, 7);
+        const refreshedQuip = window.ffEasterEggs?.getMarksGradeQuip?.(
+            tier.label,
+            gradedWeight,
+            ungradedWeight,
+            `${courseKey}:${tier.label}:${quipDateKey}`
+        ) || '';
+        const refreshedQuipTone = refreshedQuip
+            ? (window.ffEasterEggs?.getMarksGradeQuipTone?.(tier.label, gradedWeight, ungradedWeight) || 'neutral')
+            : 'neutral';
+        const existingQuip = panel.querySelector('.ff-grade-quip');
+        if (refreshedQuip) {
+            let targetQuip = existingQuip;
+            if (!targetQuip) {
+                const bigScoreRow = panel.querySelector('.ff-big-score-row');
+                if (bigScoreRow && bigScoreRow.parentNode) {
+                    targetQuip = document.createElement('div');
+                    targetQuip.className = 'ff-grade-quip';
+                    bigScoreRow.insertAdjacentElement('afterend', targetQuip);
+                }
+            }
+            if (targetQuip) {
+                if (window.ffEasterEggs?.syncMarksGradeQuip) {
+                    window.ffEasterEggs.syncMarksGradeQuip(targetQuip, refreshedQuip, refreshedQuipTone);
+                } else {
+                    targetQuip.dataset.quipTone = refreshedQuipTone;
+                    targetQuip.textContent = refreshedQuip;
+                }
+            }
+        } else if (existingQuip) {
+            existingQuip.remove();
         }
         
         // Update bar fill

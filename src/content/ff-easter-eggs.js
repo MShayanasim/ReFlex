@@ -434,6 +434,164 @@
         if (!Number.isFinite(clientX) || !Number.isFinite(rectLeft) || !Number.isFinite(rectWidth) || rectWidth <= 0) return 'jump';
         return (clientX - rectLeft) / rectWidth < 0.5 ? 'duck' : 'jump';
     }
+
+    const MARKS_QUIPS_EARLY = [
+        'Abhi toh shuru hua hai \u2014 barely any weightage graded yet.',
+        'Early days. Way too soon to judge the semester.',
+        'Warm-up round \u2014 plenty of weightage still ahead.'
+    ];
+
+    const MARKS_QUIPS_ACTIVE = {
+        'A+': [
+            'Certified academic weapon. Save some marks for the rest of us.',
+            "Walking through this course like it's a side quest.",
+            'Kya scene hai bhai \u2014 even the answer key is double-checking with you.'
+        ],
+        'A': [
+            'Clean 4.00 energy. Keep it locked in.',
+            'Quietly carrying the whole transcript right now.',
+            'Full sukoon mode \u2014 just stay sharp till the end.'
+        ],
+        'A-': [
+            'So close to an A you can practically smell it.',
+            'Bas thora sa aur \u2014 one strong push turns this solid 4.00.',
+            'Holding the line like a pro. Keep showing up.'
+        ],
+        'B+': [
+            'Bas thora sa aur \u2014 right on the doorstep of the A- club.',
+            'Strong foundation. One good assessment flips this whole card.',
+            'Comfortable spot, dangerous potential. Keep cooking.'
+        ],
+        'B': [
+            'Respectable territory. Not stressing, not sleeping either.',
+            'Theek thaak scene hai \u2014 plenty of runway left to climb.',
+            'Keeping the CGPA fed and hydrated.'
+        ],
+        'B-': [
+            'Still very much in the fight. Lock in for the next one.',
+            'Thora focus aur \u2014 momentum here goes a really long way.',
+            'One clean assessment away from the next bracket.'
+        ],
+        'C+': [
+            "Passing comfortably, aiming higher. You've got this.",
+            'Mid-semester bounce-back arc starts right here.',
+            'No drama \u2014 steady prep pushes this straight into B range.'
+        ],
+        'C': [
+            'Keeping it afloat. Time to trade reels for notes.',
+            'Comeback season is officially open \u2014 shuru ho jao.',
+            'Still plenty of weightage left to flip the script.'
+        ],
+        'C-': [
+            'Plot twist incoming if you lock in right now.',
+            "Abhi game baqi hai \u2014 don't stop till the last assessment drops.",
+            'Chai banao, slides kholo, grab those easy marks.'
+        ],
+        'D+': [
+            'Living on the edge \u2014 future-you will thank today-you for studying.',
+            'Tight margin, totally recoverable with steady prep.',
+            'Chhote chhote marks add up fast from here. Keep pushing.'
+        ],
+        'D': [
+            'Still standing above the line. Protect that pass and climb.',
+            'Every single mark counts right now \u2014 focus on the next one first.',
+            'Rough patch, not the final chapter. Himmat rakho, one step at a time.'
+        ],
+        'F': [
+            'Tough score, not a verdict. Talk to your instructor and chip away.',
+            'Every comeback story starts here. Reset and fight back.',
+            "Don't stare at the red \u2014 lock in on the remaining weightage."
+        ]
+    };
+
+    const MARKS_QUIPS_FINAL = {
+        'A+': [
+            'Mithai banto \u2014 A+ locked in, absolute domination.',
+            '100% graded and not even a scratch. Certified topper energy.'
+        ],
+        'A': [
+            '4.00 secured. Go grab that well-earned chai break.',
+            'Kamal kar diya \u2014 clean A locked in the books.'
+        ],
+        'A-': [
+            'A- locked in. Clean, solid, zero regrets.',
+            'Shabash \u2014 strong finish, transcript is smiling.'
+        ],
+        'B+': [
+            'B+ in the bag. Respectable work all semester.',
+            'Solid finish \u2014 steady grind paid off.'
+        ],
+        'B': [
+            'B locked in. Balanced, clean, and drama-free.',
+            'Good shift \u2014 survived the ragra with a clean B.'
+        ],
+        'B-': [
+            'B- secured. Not bad at all \u2014 on to the next semester.',
+            'Course wrapped up cleanly. Take a breather.'
+        ],
+        'C+': [
+            'C+ locked in. Safe and sound \u2014 chalk it up as a win.',
+            'Course cleared cleanly. Time to recharge.'
+        ],
+        'C': [
+            'Pass toh pass hota hai \u2014 C secured, move on in peace.',
+            'Survived the FAST ragra. That counts for a lot.'
+        ],
+        'C-': [
+            'Cleared this one \u2014 aglay sem mein isay B ya A banana hai.',
+            "Course wrapped up, lesson learned. You've got a much stronger semester in you."
+        ],
+        'D+': [
+            'Tough one, but you got through it. Use this as fuel to push higher next semester.',
+            'Ho gaya yeh course \u2014 now reset and aim way higher next sem.'
+        ],
+        'D': [
+            'Rough finish, but the credit is yours. Regroup and make the next semester your comeback.',
+            'Tough semester on this one \u2014 take the lessons, lock in early next time, and climb.'
+        ],
+        'F': [
+            'Rough semester on this one \u2014 regroup, recharge, and come back stronger.',
+            "One course doesn't define you. Take a breath and bounce back next time."
+        ]
+    };
+
+    function hashQuipSeed(str) {
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i++) {
+            h ^= str.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+    }
+
+    function getMarksGradeQuip(tierLabel, gradedWeight, ungradedWeight, seedKey) {
+        const key = typeof tierLabel === 'string' ? tierLabel.trim().toUpperCase() : '';
+        if (!Object.prototype.hasOwnProperty.call(MARKS_QUIPS_ACTIVE, key)) return '';
+        if (typeof gradedWeight !== 'number' || !Number.isFinite(gradedWeight) || gradedWeight <= 0) return '';
+        const isEarly = gradedWeight < 10;
+        const isFinal = (typeof ungradedWeight === 'number' && Number.isFinite(ungradedWeight) && ungradedWeight <= 0.01) ||
+            (ungradedWeight === undefined && gradedWeight >= 99.99);
+        const pool = isEarly ? MARKS_QUIPS_EARLY : (isFinal ? MARKS_QUIPS_FINAL[key] : MARKS_QUIPS_ACTIVE[key]);
+        if (!Array.isArray(pool) || pool.length === 0) return '';
+        const stateTag = isEarly ? 'early' : (isFinal ? 'final' : 'active');
+        const seed = typeof seedKey === 'string' && seedKey
+            ? seedKey
+            : `${key}:${stateTag}:${getLocalDateKey()}`;
+        return pool[hashQuipSeed(seed) % pool.length];
+    }
+
+    function getMarksGradeQuipTone(tierLabel, gradedWeight, ungradedWeight) {
+        const key = typeof tierLabel === 'string' ? tierLabel.trim().toUpperCase() : '';
+        if (!Object.prototype.hasOwnProperty.call(MARKS_QUIPS_ACTIVE, key)) return 'neutral';
+        if (typeof gradedWeight !== 'number' || !Number.isFinite(gradedWeight) || gradedWeight <= 0) return 'neutral';
+        if (gradedWeight < 10) return 'neutral';
+        const isFinal = (typeof ungradedWeight === 'number' && Number.isFinite(ungradedWeight) && ungradedWeight <= 0.01) ||
+            (ungradedWeight === undefined && gradedWeight >= 99.99);
+        if (isFinal) return key === 'F' ? 'neutral' : 'final';
+        if (key === 'F') return 'danger';
+        if (key === 'D' || key === 'D+') return 'warn';
+        return 'neutral';
+    }
     // ── EE_PURE_HELPERS_END ──
 
     // ── Runtime State ────────────────────────────────────────────────────────
@@ -1656,6 +1814,45 @@
         }
     }
 
+    function randomizeQuipSparkle(sp) {
+        if (!sp || !sp.style) return;
+        const size = Math.round(6 + Math.random() * 4);
+        sp.style.width = `${size}px`;
+        sp.style.height = `${size}px`;
+        sp.style.left = `${(-2 + Math.random() * 102).toFixed(1)}%`;
+        sp.style.top = `${(-30 + Math.random() * 125).toFixed(1)}%`;
+    }
+
+    function syncMarksGradeQuip(el, text, tone) {
+        if (!el) return;
+        const safeTone = tone || 'neutral';
+        el.dataset.quipTone = safeTone;
+        el.textContent = '';
+        if (!text) return;
+        if (safeTone === 'final') {
+            const textSpan = document.createElement('span');
+            textSpan.className = 'ff-grade-quip-text';
+            textSpan.textContent = text;
+            el.appendChild(textSpan);
+            const timings = [
+                { delay: '0.3s', duration: '3.1s' },
+                { delay: '1.8s', duration: '3.4s' }
+            ];
+            timings.forEach((t) => {
+                const sp = document.createElement('span');
+                sp.className = 'ff-quip-sp';
+                sp.setAttribute('aria-hidden', 'true');
+                sp.style.animationDelay = t.delay;
+                sp.style.animationDuration = t.duration;
+                randomizeQuipSparkle(sp);
+                sp.addEventListener('animationiteration', () => randomizeQuipSparkle(sp));
+                el.appendChild(sp);
+            });
+        } else {
+            el.textContent = text;
+        }
+    }
+
     function mountPopupGame(container, opts) {
         bindBestScoreSyncListeners();
         return mountDinoGame(container, opts);
@@ -1667,6 +1864,9 @@
         onUiToggle,
         mountEmptyMarksGameTrigger,
         mountPopupGame,
+        getMarksGradeQuip,
+        getMarksGradeQuipTone,
+        syncMarksGradeQuip,
         stopGame,
         isGamePlaying,
         tearDown

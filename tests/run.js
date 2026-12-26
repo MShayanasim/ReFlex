@@ -625,34 +625,34 @@ suite('Marks', '19. Best-of-N with missed item (obtained=null, avg present) & la
     approxEqual(statsC.totalObtained, (1 + 1 + 0.9) * (10 / 3), 1e-9, 'Case C totalObtained');
 });
 
-suite('Marks', '20. Course-level >99.9 weight snap completes Grand Total without hiding >=0.1 ungraded', () => {
-    const course9994 = {
+suite('Marks', '20. Course-level >=99.8 weight snap completes Grand Total without hiding >0.2 ungraded', () => {
+    const course9980 = {
         courseName: 'CS1020A',
         categories: [{
             name: 'Final',
-            items: [{ label: '1', weight: 99.94, obtained: 10, total: 10, avg: 8 }]
+            items: [{ label: '1', weight: 99.8, obtained: 10, total: 10, avg: 8 }]
         }]
     };
-    const [stats9994] = runMarksPipeline([course9994]);
-    approxEqual(stats9994.gradedWeight, 100, 1e-9, '99.94 gradedWeight snaps to 100');
-    approxEqual(stats9994.ungradedWeight, 0, 1e-9, '99.94 ungradedWeight snaps to 0');
-    assert.strictEqual(stats9994.isFullyGraded, true, '99.94 must be marked fully graded');
-    approxEqual(stats9994.overallPct, 100, 1e-9, '99.94 overallPct remains 100');
-    approxEqual(stats9994.totalObtained, 100, 1e-9, '99.94 totalObtained scales to 100');
-    approxEqual(stats9994.avgGradedWeight, 100, 1e-9, '99.94 avgGradedWeight snaps to 100');
-    approxEqual(stats9994.totalAvgObtained, 80, 1e-9, '99.94 totalAvgObtained scales to 80');
+    const [stats9980] = runMarksPipeline([course9980]);
+    approxEqual(stats9980.gradedWeight, 100, 1e-9, '99.80 gradedWeight snaps to 100');
+    approxEqual(stats9980.ungradedWeight, 0, 1e-9, '99.80 ungradedWeight snaps to 0');
+    assert.strictEqual(stats9980.isFullyGraded, true, '99.80 must be marked fully graded');
+    approxEqual(stats9980.overallPct, 100, 1e-9, '99.80 overallPct remains 100');
+    approxEqual(stats9980.totalObtained, 100, 1e-9, '99.80 totalObtained scales to 100');
+    approxEqual(stats9980.avgGradedWeight, 100, 1e-9, '99.80 avgGradedWeight snaps to 100');
+    approxEqual(stats9980.totalAvgObtained, 80, 1e-9, '99.80 totalAvgObtained scales to 80');
 
-    const course9990 = {
+    const course9979 = {
         courseName: 'CS1020B',
         categories: [{
             name: 'Final',
-            items: [{ label: '1', weight: 99.9, obtained: 10, total: 10, avg: 8 }]
+            items: [{ label: '1', weight: 99.79, obtained: 10, total: 10, avg: 8 }]
         }]
     };
-    const [stats9990] = runMarksPipeline([course9990]);
-    assert.strictEqual(stats9990.isFullyGraded, false, '99.90 must NOT snap (> 99.9 strict)');
-    approxEqual(stats9990.gradedWeight, 99.9, 1e-9, '99.90 gradedWeight stays 99.9');
-    approxEqual(stats9990.ungradedWeight, 0.1, 1e-9, '99.90 ungradedWeight stays 0.1');
+    const [stats9979] = runMarksPipeline([course9979]);
+    assert.strictEqual(stats9979.isFullyGraded, false, '99.79 must NOT snap (> 0.2 ungraded)');
+    approxEqual(stats9979.gradedWeight, 99.79, 1e-9, '99.79 gradedWeight stays 99.79');
+    approxEqual(stats9979.ungradedWeight, 0.21, 1e-9, '99.79 ungradedWeight stays 0.21');
 
     const course9950 = {
         courseName: 'CS1020C',
@@ -4433,6 +4433,110 @@ suite('EasterEggs', '7. Phone-only two-zone touch controls & desktop isolation',
     assert.ok(css.includes('@media (pointer: coarse) and (hover: none)'), 'styles.css must strictly gate touch zones to coarse + hover:none devices');
     assert.ok(css.includes('.ff-ee-touch-zones[hidden]') && css.includes('ff-ee-zone-flicker'), 'styles.css must define [hidden] guard & flicker keyframes');
     assert.ok(css.includes('.ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone'), 'styles.css must scope zone rules & reduced-motion override');
+});
+
+suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), edge cases & copy guardrails', () => {
+    const { helpers, src } = loadEasterEggHelpers();
+    const tiers = ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'F'];
+
+    // Edge cases: ungraded, invalid weight, invalid tier
+    assert.strictEqual(helpers.getMarksGradeQuip('A+', 0, 100, 'CS1001:A+:2026-12-26'), '');
+    assert.strictEqual(helpers.getMarksGradeQuip('F', -5, 100, 'CS1001:F:2026-12-26'), '');
+    assert.strictEqual(helpers.getMarksGradeQuip('A', NaN, 100, 'CS1001:A:2026-12-26'), '');
+    assert.strictEqual(helpers.getMarksGradeQuip('Z', 50, 50, 'CS1001:Z:2026-12-26'), '');
+    assert.strictEqual(helpers.getMarksGradeQuip(null, 50, 50, 'CS1001:x:2026-12-26'), '');
+
+    // Early days (< 10% graded) always uses MARKS_QUIPS_EARLY regardless of tier
+    const earlyPool = vm.runInNewContext('MARKS_QUIPS_EARLY', helpers);
+    const activeMap = vm.runInNewContext('MARKS_QUIPS_ACTIVE', helpers);
+    const finalMap = vm.runInNewContext('MARKS_QUIPS_FINAL', helpers);
+    assert.strictEqual(earlyPool.length, 3);
+    assert.ok(earlyPool.includes(helpers.getMarksGradeQuip('A+', 5, 95, 'CS1001:A+:2026-12-26')));
+    assert.ok(earlyPool.includes(helpers.getMarksGradeQuip('F', 9.9, 90.1, 'CS1001:F:2026-12-26')));
+
+    // All 12 tiers exist for both active and finalized states, and return valid non-empty lines
+    for (const t of tiers) {
+        assert.ok(Array.isArray(activeMap[t]) && activeMap[t].length === 3, `Active pool missing/invalid for ${t}`);
+        assert.ok(Array.isArray(finalMap[t]) && finalMap[t].length === 2, `Final pool missing/invalid for ${t}`);
+
+        const activeMsg = helpers.getMarksGradeQuip(t, 50, 50, `CS1001:${t}:2026-12-26`);
+        const activeMsgRepeat = helpers.getMarksGradeQuip(t, 50, 50, `CS1001:${t}:2026-12-26`);
+        assert.strictEqual(activeMsg, activeMsgRepeat, `Determinism failed for active ${t}`);
+        assert.ok(activeMap[t].includes(activeMsg), `Active message for ${t} must come from active pool`);
+
+        const finalMsg = helpers.getMarksGradeQuip(t, 100, 0, `CS1001:${t}:2026-12-26`);
+        const finalMsgRepeat = helpers.getMarksGradeQuip(t, 100, 0, `CS1001:${t}:2026-12-26`);
+        assert.strictEqual(finalMsg, finalMsgRepeat, `Determinism failed for final ${t}`);
+        assert.ok(finalMap[t].includes(finalMsg), `Final message for ${t} must come from final pool`);
+
+        // ungradedWeight omitted with gradedWeight >= 99.99 also counts as finalized
+        const finalByWeight = helpers.getMarksGradeQuip(t, 100, undefined, `CS1001:${t}:2026-12-26`);
+        assert.ok(finalMap[t].includes(finalByWeight), `Final message fallback failed for ${t}`);
+    }
+
+    // Lowercase/padded tier normalization
+    assert.ok(activeMap['B+'].includes(helpers.getMarksGradeQuip(' b+ ', 45, 55, 'CS1001:B+:2026-12-26')));
+
+    // Copy guardrails: strictly secular, no disallowed terms, no future-assessment wording in finalized pools
+    const religiousRe = /\b(masha\s?allah|mashallah|alhamdulillah|insha\s?allah|inshallah|subhanallah|bismillah|allah|dua|namaz)\b/i;
+    const disallowedRe = /\b(relative|curve|biometric|sessional-?i|summa|cum laude|eye strain)\b/i;
+    const futureAssessRe = /\b(weightage left|remaining weightage|next one|next assessment|assessment drops)\b/i;
+
+    const allMsgs = [
+        ...earlyPool,
+        ...tiers.flatMap(t => activeMap[t]),
+        ...tiers.flatMap(t => finalMap[t])
+    ];
+    for (const msg of allMsgs) {
+        assert.ok(!religiousRe.test(msg), `Religious term found in quip: ${msg}`);
+        assert.ok(!disallowedRe.test(msg), `Disallowed term found in quip: ${msg}`);
+    }
+    for (const t of tiers) {
+        for (const msg of finalMap[t]) {
+            assert.ok(!futureAssessRe.test(msg), `Future-assessment wording found in finalized ${t}: ${msg}`);
+        }
+    }
+
+    // Tone mapping: neutral A+..C-, warn D+/D, danger F, final golden (except F -> neutral)
+    for (const t of ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-']) {
+        assert.strictEqual(helpers.getMarksGradeQuipTone(t, 50, 50), 'neutral', `Active ${t} must be neutral`);
+    }
+    assert.strictEqual(helpers.getMarksGradeQuipTone('D+', 50, 50), 'warn', 'Active D+ must be warn');
+    assert.strictEqual(helpers.getMarksGradeQuipTone('D', 50, 50), 'warn', 'Active D must be warn');
+    assert.strictEqual(helpers.getMarksGradeQuipTone('F', 50, 50), 'danger', 'Active F must be danger');
+    assert.strictEqual(helpers.getMarksGradeQuipTone('F', 5, 95), 'neutral', 'Early F must be neutral');
+    assert.strictEqual(helpers.getMarksGradeQuipTone('D', 5, 95), 'neutral', 'Early D must be neutral');
+    assert.strictEqual(helpers.getMarksGradeQuipTone('A+', 0, 100), 'neutral', 'Ungraded must be neutral');
+    assert.strictEqual(helpers.getMarksGradeQuipTone('Z', 50, 50), 'neutral', 'Invalid tier must be neutral');
+    for (const t of ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D']) {
+        assert.strictEqual(helpers.getMarksGradeQuipTone(t, 100, 0), 'final', `Finalized ${t} must be final`);
+        assert.strictEqual(helpers.getMarksGradeQuipTone(t, 100, undefined), 'final', `Finalized ${t} (omitted ungradedWeight) must be final`);
+    }
+    assert.strictEqual(helpers.getMarksGradeQuipTone('F', 100, 0), 'neutral', 'Finalized F must be neutral');
+
+    // Static wiring checks across ff-easter-eggs.js, content.js, and styles.css
+    assert.ok(/window\.ffEasterEggs\s*=\s*\{[\s\S]*\bgetMarksGradeQuip\b[\s\S]*\bgetMarksGradeQuipTone\b[\s\S]*\bsyncMarksGradeQuip\b/.test(src), 'ff-easter-eggs.js must export getMarksGradeQuip, getMarksGradeQuipTone & syncMarksGradeQuip');
+    assert.ok(src.includes("'ff-quip-sp'") && src.includes('animationiteration'), 'ff-easter-eggs.js must create ff-quip-sp sparkles and randomize on animationiteration');
+    const contentJs = readRootFile('src/content/content.js');
+    const callMatches = contentJs.match(/getMarksGradeQuip\?\.\(/g) || [];
+    assert.ok(callMatches.length >= 2, 'content.js must call getMarksGradeQuip in both initial render and late Grand Total update');
+    assert.ok(contentJs.includes('const gradeQuip = window.ffEasterEggs?.getMarksGradeQuip?.('), 'content.js missing initial gradeQuip wiring');
+    assert.ok(contentJs.includes('const refreshedQuip = window.ffEasterEggs?.getMarksGradeQuip?.('), 'content.js missing late Grand Total refreshedQuip wiring');
+    assert.ok(contentJs.includes('data-quip-tone=') && contentJs.includes('syncMarksGradeQuip'), 'content.js must wire data-quip-tone and syncMarksGradeQuip in both render sites');
+    const syncMatches = contentJs.match(/syncMarksGradeQuip/g) || [];
+    assert.ok(syncMatches.length >= 3, 'content.js must call syncMarksGradeQuip in both initial render and late Grand Total update');
+    const gtBlockStart = contentJs.indexOf('// ── SURGICAL UPDATE OF ENTIRE PERFORMANCE CARD ──');
+    assert.ok(gtBlockStart !== -1 && contentJs.slice(gtBlockStart, gtBlockStart + 600).includes('ungradedWeight'), 'Late Grand Total block must destructure ungradedWeight');
+
+    const css = readRootFile('src/content/styles.css');
+    assert.ok(css.includes('.ff-grade-quip {') && css.includes('html.ff-dark .ff-grade-quip'), 'styles.css must define Light and Dark .ff-grade-quip rules');
+    assert.ok(css.includes('[data-quip-tone="warn"]') && css.includes('[data-quip-tone="danger"]') && css.includes('[data-quip-tone="final"]'), 'styles.css must define warn, danger, and final tone rules');
+    assert.ok(css.includes('.ff-grade-quip-text') && css.includes('.ff-quip-sp') && css.includes('@keyframes ff-quip-twinkle'), 'styles.css must define .ff-grade-quip-text, .ff-quip-sp, and @keyframes ff-quip-twinkle');
+    assert.ok(css.includes('animation: ff-quip-gold-sheen 3.6s ease-in-out infinite;') && css.includes('@keyframes ff-quip-gold-sheen'), 'styles.css must repeat ff-quip-gold-sheen smoothly');
+    const bottomReducedIdx = css.lastIndexOf('@media (prefers-reduced-motion: reduce)');
+    assert.ok(bottomReducedIdx !== -1 && !css.slice(bottomReducedIdx).includes('.ff-grade-quip') && !css.slice(bottomReducedIdx).includes('.ff-quip-sp'), 'Golden sweep & sparkles must not be disabled under prefers-reduced-motion');
+    const printIdx = css.indexOf('/* Hide update note and tab warning dots during print/PDF export */');
+    assert.ok(printIdx !== -1 && css.slice(printIdx, printIdx + 600).includes('.ff-grade-quip'), 'styles.css must hide .ff-grade-quip in @media print');
 });
 
 // ── Runner ───────────────────────────────────────────────────────────────

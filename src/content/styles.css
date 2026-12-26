@@ -234,6 +234,76 @@ html.ff-enabled {
 }
 .ff-right-avg-text strong { color: #475569; font-weight: 600; }
 
+.ff-grade-quip {
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: var(--ff-text-sm, 13px);
+    font-weight: 700;
+    font-style: italic;
+    line-height: 1.4;
+    margin: -10px 0 14px;
+    color: #475569;
+    overflow-wrap: break-word;
+}
+.ff-grade-quip[data-quip-tone="warn"] { color: #d95c5c; }
+.ff-grade-quip[data-quip-tone="danger"] { color: #dc2626; }
+.ff-grade-quip[data-quip-tone="final"] {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    padding-right: 14px;
+    color: #b45309;
+}
+.ff-grade-quip[data-quip-tone="final"] .ff-grade-quip-text {
+    background: linear-gradient(100deg, #b45309 0%, #b45309 42%, #f59e0b 50%, #b45309 58%, #b45309 100%);
+    background-size: 300% 100%;
+    background-position: 100% 0;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: ff-quip-gold-sheen 3.6s ease-in-out infinite;
+}
+
+html.ff-dark .ff-grade-quip { color: #CBD5E1; }
+html.ff-dark .ff-grade-quip[data-quip-tone="warn"] { color: #fca5a5; }
+html.ff-dark .ff-grade-quip[data-quip-tone="danger"] { color: #ef4444; }
+html.ff-dark .ff-grade-quip[data-quip-tone="final"] {
+    color: #fbbf24;
+}
+html.ff-dark .ff-grade-quip[data-quip-tone="final"] .ff-grade-quip-text {
+    background: linear-gradient(100deg, #fbbf24 0%, #fbbf24 42%, #fef9c3 50%, #fbbf24 58%, #fbbf24 100%);
+    background-size: 300% 100%;
+    background-position: 100% 0;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: ff-quip-gold-sheen 3.6s ease-in-out infinite;
+}
+
+.ff-quip-sp {
+    position: absolute;
+    pointer-events: none;
+    background: #d97706;
+    clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
+    opacity: 0;
+    transform: scale(0.35);
+    will-change: opacity, transform;
+    animation: ff-quip-twinkle 3.2s ease-in-out infinite;
+}
+html.ff-dark .ff-quip-sp {
+    background: #fde68a;
+}
+
+@keyframes ff-quip-gold-sheen {
+    0%, 40% { background-position: 100% 0; }
+    100% { background-position: 0% 0; }
+}
+
+@keyframes ff-quip-twinkle {
+    0%, 100% { opacity: 0; transform: scale(0.3) rotate(0deg); }
+    40%      { opacity: 0.95; transform: scale(1.05) rotate(22deg); }
+    65%      { opacity: 0.25; transform: scale(0.6) rotate(45deg); }
+}
+
 /* ── Dual-pointer bar ────────────────────────────────────── */
 .ff-bar-wrapper {
     margin-bottom: 0;
@@ -7456,6 +7526,7 @@ html.ff-dark .ff-letter-modal-btn:hover {
     .ff-tr-marks-btn,
     .ff-tr-fetch-note,
     .ff-tr-grade-popover,
+    .ff-grade-quip,
     .ff-bar-fill::before,
     .ff-bar-fill::after {
         display: none !important;
