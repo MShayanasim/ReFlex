@@ -2803,7 +2803,7 @@ function ffMergeSemesterInfoWithArchive(baseSemInfo, archivedList) {
 window.ffMergeSemesterInfoWithArchive = ffMergeSemesterInfoWithArchive;
 
 function ffPopulateMarksSemesterDropdown(dropdown, semBtn, semesterInfo, syncSemOpen) {
-    dropdown.innerHTML = '';
+    dropdown.replaceChildren();
     dropdown.classList.remove('is-expanded-more');
     dropdown.scrollTop = 0;
 
@@ -6672,10 +6672,10 @@ function renderTranscriptDashboard(semesters) {
                 const up = sd > 0;
                 semDeltaSlot.innerHTML = `<span class="ff-tr-delta-pill ${up ? 'is-up' : 'is-down'}">${up ? '&#9650; +' : '&#9660; '}${sd.toFixed(2)} vs ${esc(prevGraded.m.name)}</span>`;
             } else {
-                semDeltaSlot.innerHTML = '';
+                semDeltaSlot.replaceChildren();
             }
         } else {
-            semDeltaSlot.innerHTML = '';
+            semDeltaSlot.replaceChildren();
         }
 
         crStatsEl.innerHTML =
@@ -6699,7 +6699,7 @@ function renderTranscriptDashboard(semesters) {
             const up = sgpaDiff > 0;
             sgpaDeltaEl.innerHTML = `<span class="ff-tr-delta-pill ${up ? 'is-up' : 'is-down'}">${up ? '+' : ''}${sgpaDiff.toFixed(2)}</span>`;
         } else {
-            sgpaDeltaEl.innerHTML = '';
+            sgpaDeltaEl.replaceChildren();
         }
 
         cgpaRingEl.classList.toggle('ff-ring-sim-proj', isCgpaProjected);
@@ -6711,7 +6711,7 @@ function renderTranscriptDashboard(semesters) {
             const up = cgpaDiff > 0;
             cgpaDeltaEl.innerHTML = `<span class="ff-tr-delta-pill ${up ? 'is-up' : 'is-down'}">${up ? '+' : ''}${cgpaDiff.toFixed(2)}</span>`;
         } else {
-            cgpaDeltaEl.innerHTML = '';
+            cgpaDeltaEl.replaceChildren();
         }
 
         // Update whisper-quiet inline toolbar (contextual Predict from Marks on in-progress terms)
@@ -6818,7 +6818,7 @@ function renderTranscriptDashboard(semesters) {
         }
 
         // Render 2-Column Bento Course Grid
-        bentoGrid.innerHTML = '';
+        bentoGrid.replaceChildren();
         sem.courses.forEach((c, cIdx) => {
             const baseCourse = baseSem.courses[cIdx] || c;
             const key = `${currentSemesterIndex}:${cIdx}`;

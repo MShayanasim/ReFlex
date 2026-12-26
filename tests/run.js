@@ -1297,6 +1297,7 @@ function createBgSandbox(initialLocal = {}, initialSync = {}) {
         Math,
         Error,
         AbortController,
+        AbortSignal,
         setTimeout,
         clearTimeout,
         console,
@@ -1695,7 +1696,7 @@ suite('Firefox', 'background.js falls back directly to ffParseMarksHtml and ffGe
     let parseCalls = 0;
     let fetchMarksCalls = 0;
     const sandbox = {
-        console, URL, URLSearchParams, TextEncoder, Uint8Array, Array, Number, Object, Promise, Set, Date, Math, JSON, String, Error, Boolean, AbortController,
+        console, URL, URLSearchParams, TextEncoder, Uint8Array, Array, Number, Object, Promise, Set, Date, Math, JSON, String, Error, Boolean, AbortController, AbortSignal,
         setTimeout, clearTimeout,
         self: {},
         ffParseMarksHtml: (html) => {
@@ -3046,6 +3047,7 @@ suite('Archive', 'Per-student isolation, roll/email alias adoption, empty guard,
         TextEncoder, URL, URLSearchParams, Promise, Set, Map, Array, Object, Date, JSON,
         Number, String, Boolean, Math, Error, setTimeout: (fn) => { fn(); return 0; }, clearTimeout: () => {}, console,
         AbortController: class { constructor() { this.signal = {}; } abort() {} },
+        AbortSignal: { timeout: () => ({}) },
         fetch: async (_url, opts) => {
             const body = String(opts?.body || '');
             fetchCalls.push(body);
@@ -3155,6 +3157,7 @@ suite('Archive', 'Silent-fallback protection, fresh-bucket probedEmpty, and sync
         TextEncoder, URL, URLSearchParams, Promise, Set, Map, Array, Object, Date, JSON,
         Number, String, Boolean, Math, Error, setTimeout: (fn) => { fn(); return 0; }, clearTimeout: () => {}, console,
         AbortController: class { constructor() { this.signal = {}; } abort() {} },
+        AbortSignal: { timeout: () => ({}) },
         fetch: async (_url, opts) => {
             const body = String(opts?.body || '');
             if (body.includes('SemId=20241')) return { ok: true, url: 'https://flexstudent.nu.edu.pk/Student/StudentMarks', text: async () => '<div id="m_header">No record found</div>' };
@@ -3244,6 +3247,7 @@ suite('UI', 'Marks semester dropdown shows top 3, toggles Load more/Load less, a
             addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
             dispatch: (ev) => { (listeners[ev] || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {} })); },
             appendChild: (ch) => { el.children.push(ch); return ch; },
+            replaceChildren: (...nodes) => { el.children = []; el.innerHTML = ''; nodes.forEach(n => el.children.push(n)); },
             insertAdjacentHTML: () => {},
             querySelector: () => null
         };
@@ -3739,7 +3743,7 @@ suite('Audit', 'background.js handles missing queue start time, 401 expiry, over
     let marksFetchCount = 0;
 
     const sandbox = {
-        URL, URLSearchParams, Set, Map, Array, Object, Number, String, Boolean, Math, Date, RegExp, JSON, Promise, Error, TextEncoder, AbortController,
+        URL, URLSearchParams, Set, Map, Array, Object, Number, String, Boolean, Math, Date, RegExp, JSON, Promise, Error, TextEncoder, AbortController, AbortSignal,
         setTimeout, clearTimeout,
         console: { log: () => {}, warn: () => {}, error: () => {} },
         chrome: {
