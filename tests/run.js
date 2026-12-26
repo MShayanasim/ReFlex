@@ -4450,14 +4450,14 @@ suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), e
     const earlyPool = vm.runInNewContext('MARKS_QUIPS_EARLY', helpers);
     const activeMap = vm.runInNewContext('MARKS_QUIPS_ACTIVE', helpers);
     const finalMap = vm.runInNewContext('MARKS_QUIPS_FINAL', helpers);
-    assert.strictEqual(earlyPool.length, 3);
+    assert.strictEqual(earlyPool.length, 5);
     assert.ok(earlyPool.includes(helpers.getMarksGradeQuip('A+', 5, 95, 'CS1001:A+:2026-12-26')));
     assert.ok(earlyPool.includes(helpers.getMarksGradeQuip('F', 9.9, 90.1, 'CS1001:F:2026-12-26')));
 
     // All 12 tiers exist for both active and finalized states, and return valid non-empty lines
     for (const t of tiers) {
-        assert.ok(Array.isArray(activeMap[t]) && activeMap[t].length === 3, `Active pool missing/invalid for ${t}`);
-        assert.ok(Array.isArray(finalMap[t]) && finalMap[t].length === 2, `Final pool missing/invalid for ${t}`);
+        assert.ok(Array.isArray(activeMap[t]) && activeMap[t].length === 5, `Active pool missing/invalid for ${t}`);
+        assert.ok(Array.isArray(finalMap[t]) && finalMap[t].length === 5, `Final pool missing/invalid for ${t}`);
 
         const activeMsg = helpers.getMarksGradeQuip(t, 50, 50, `CS1001:${t}:2026-12-26`);
         const activeMsgRepeat = helpers.getMarksGradeQuip(t, 50, 50, `CS1001:${t}:2026-12-26`);
@@ -4514,8 +4514,21 @@ suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), e
     }
     assert.strictEqual(helpers.getMarksGradeQuipTone('F', 100, 0), 'neutral', 'Finalized F must be neutral');
 
+    // Click-to-roll never repeats the current message across all pools
+    const early0 = earlyPool[0];
+    assert.notStrictEqual(helpers.getNextMarksGradeQuip('A+', 5, 95, early0), early0, 'Early click-to-roll must rotate');
+    for (const t of tiers) {
+        const a0 = activeMap[t][0];
+        const aNext = helpers.getNextMarksGradeQuip(t, 50, 50, a0);
+        assert.ok(activeMap[t].includes(aNext) && aNext !== a0, `Active click-to-roll failed for ${t}`);
+        const f0 = finalMap[t][0];
+        const fNext = helpers.getNextMarksGradeQuip(t, 100, 0, f0);
+        assert.ok(finalMap[t].includes(fNext) && fNext !== f0, `Final click-to-roll failed for ${t}`);
+    }
+    assert.strictEqual(helpers.getNextMarksGradeQuip('A+', 0, 100, ''), '', 'Ungraded click-to-roll must return empty');
+
     // Static wiring checks across ff-easter-eggs.js, content.js, and styles.css
-    assert.ok(/window\.ffEasterEggs\s*=\s*\{[\s\S]*\bgetMarksGradeQuip\b[\s\S]*\bgetMarksGradeQuipTone\b[\s\S]*\bsyncMarksGradeQuip\b/.test(src), 'ff-easter-eggs.js must export getMarksGradeQuip, getMarksGradeQuipTone & syncMarksGradeQuip');
+    assert.ok(/window\.ffEasterEggs\s*=\s*\{[\s\S]*\bgetMarksGradeQuip\b[\s\S]*\bgetMarksGradeQuipTone\b[\s\S]*\bgetNextMarksGradeQuip\b[\s\S]*\bsyncMarksGradeQuip\b/.test(src), 'ff-easter-eggs.js must export getMarksGradeQuip, getMarksGradeQuipTone, getNextMarksGradeQuip & syncMarksGradeQuip');
     assert.ok(src.includes("'ff-quip-sp'") && src.includes('animationiteration'), 'ff-easter-eggs.js must create ff-quip-sp sparkles and randomize on animationiteration');
     const contentJs = readRootFile('src/content/content.js');
     const callMatches = contentJs.match(/getMarksGradeQuip\?\.\(/g) || [];

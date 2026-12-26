@@ -1564,17 +1564,18 @@ window.ffInitLoginAutoSignIn = ffInitLoginAutoSignIn;
 // ══════════════════════════════════════════════════════════════════════════
 
 const FF_UPDATE_CONFIG = {
-    versionKey: 'v330',
-    storageKey: 'ff_update_v330_note_dismissed',
-    pillText: "🎉 What's New in v3.3",
+    versionKey: 'v340',
+    storageKey: 'ff_update_v340_note_dismissed',
+    pillText: "🎉 What's New in v3.4",
     pillCta: "See updates &rarr;",
-    badgeText: "🎉 WHAT'S NEW IN v3.3",
-    subtitle: "ReFlex has been updated to v3.3!",
+    badgeText: "🎉 WHAT'S NEW IN v3.4",
+    subtitle: "ReFlex has been updated to v3.4!",
     highlights: [
-        { title: "All-New Transcript Tab:", desc: "Cleaner bento cards with What-If grades and Marks prediction." },
-        { title: "Smooth Trend Bar:", desc: "Expandable GPA trend graph that animates live as grades change." },
-        { title: "Past Semesters Archive:", desc: "Load previous Marks semesters (from Spring 2026 onward)." }
+        { title: "Campus Run Mini-Game:", desc: "Play from the extension popup (top-left icon), empty Marks, or whenever Flex goes down." },
+        { title: "Marks Grade Messages:", desc: "Motivational quips for every grade — with a golden sparkle finish once a course is complete." },
+        { title: "Fun Little Touches:", desc: "Added late-night greetings and a playful UI toggle surprise." }
     ],
+    comingSoonNote: "Relative grading support is on the way in a future update.",
     feedbackUrl: "https://tally.so/r/5BJ0lv"
 };
 
@@ -1608,6 +1609,7 @@ function ffInjectUpdateNote() {
                 <ul class="ff-note-list">
                     ${listItemsHtml}
                 </ul>
+                ${FF_UPDATE_CONFIG.comingSoonNote ? `<div class="ff-note-guide" style="margin-top:8px;"><strong>Coming soon:</strong> ${FF_UPDATE_CONFIG.comingSoonNote}</div>` : ''}
                 <div class="ff-note-guide">
                     <strong>How to share feedback:</strong><br>
                     Click the ReFlex icon in your browser toolbar (pin it from the extensions menu) and tap "Give Feedback", or use the button below.
@@ -4171,7 +4173,13 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
 
         if (gradeQuip) {
             const quipEl = overallCard.querySelector('.ff-grade-quip');
-            if (quipEl) window.ffEasterEggs?.syncMarksGradeQuip?.(quipEl, gradeQuip, gradeQuipTone);
+            if (quipEl) {
+                window.ffEasterEggs?.syncMarksGradeQuip?.(quipEl, gradeQuip, gradeQuipTone, {
+                    tierLabel: tier.label,
+                    gradedWeight,
+                    ungradedWeight
+                });
+            }
         }
 
         // GPA projection row
@@ -4542,7 +4550,11 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
             }
             if (targetQuip) {
                 if (window.ffEasterEggs?.syncMarksGradeQuip) {
-                    window.ffEasterEggs.syncMarksGradeQuip(targetQuip, refreshedQuip, refreshedQuipTone);
+                    window.ffEasterEggs.syncMarksGradeQuip(targetQuip, refreshedQuip, refreshedQuipTone, {
+                        tierLabel: tier.label,
+                        gradedWeight,
+                        ungradedWeight
+                    });
                 } else {
                     targetQuip.dataset.quipTone = refreshedQuipTone;
                     targetQuip.textContent = refreshedQuip;

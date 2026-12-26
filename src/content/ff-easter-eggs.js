@@ -438,120 +438,182 @@
     const MARKS_QUIPS_EARLY = [
         'Abhi toh shuru hua hai \u2014 barely any weightage graded yet.',
         'Early days. Way too soon to judge the semester.',
-        'Warm-up round \u2014 plenty of weightage still ahead.'
+        'Warm-up round \u2014 plenty of weightage still ahead.',
+        'Pehla round chal raha hai, chai piyo aur chill karo.',
+        'Just getting started \u2014 real picture is still loading.'
     ];
 
     const MARKS_QUIPS_ACTIVE = {
         'A+': [
             'Certified academic weapon. Save some marks for the rest of us.',
             "Walking through this course like it's a side quest.",
-            'Kya scene hai bhai \u2014 even the answer key is double-checking with you.'
+            'Kya scene hai bhai \u2014 even the answer key is double-checking with you.',
+            'Bro is treating this course like a warmup \u2014 notes bechne ka time aa gaya hai.',
+            'Full mastery mode. Keep cruising without getting overconfident.'
         ],
         'A': [
             'Clean 4.00 energy. Keep it locked in.',
             'Quietly carrying the whole transcript right now.',
-            'Full sukoon mode \u2014 just stay sharp till the end.'
+            'Full sukoon mode \u2014 just stay sharp till the end.',
+            'Bara smooth chal raha hai \u2014 keep this exact pace.',
+            'Solid control from day one. Protect that 4.00.'
         ],
         'A-': [
             'So close to an A you can practically smell it.',
             'Bas thora sa aur \u2014 one strong push turns this solid 4.00.',
-            'Holding the line like a pro. Keep showing up.'
+            'Holding the line like a pro. Keep showing up.',
+            'A- is awesome, aur A sirf ek ache paper door hai.',
+            'Strong run chal raha hai \u2014 finish this at the top.'
         ],
         'B+': [
             'Bas thora sa aur \u2014 right on the doorstep of the A- club.',
             'Strong foundation. One good assessment flips this whole card.',
-            'Comfortable spot, dangerous potential. Keep cooking.'
+            'Comfortable spot, dangerous potential. Keep cooking.',
+            'Acha ja raha hai bhai \u2014 a tiny gear shift takes this to A-range.',
+            'Right in striking distance. Push a little harder and watch it jump.'
         ],
         'B': [
             'Respectable territory. Not stressing, not sleeping either.',
             'Theek thaak scene hai \u2014 plenty of runway left to climb.',
-            'Keeping the CGPA fed and hydrated.'
+            'Keeping the CGPA fed and hydrated.',
+            'Balanced game \u2014 thora sa extra effort pushes this straight to B+.',
+            'Steady progress. Stay locked in and turn this B into something louder.'
         ],
         'B-': [
             'Still very much in the fight. Lock in for the next one.',
             'Thora focus aur \u2014 momentum here goes a really long way.',
-            'One clean assessment away from the next bracket.'
+            'One clean assessment away from the next bracket.',
+            'Na tension, na susti \u2014 consistent prep flips this fast.',
+            'Good position to climb. Grab the easy marks ahead.'
         ],
         'C+': [
             "Passing comfortably, aiming higher. You've got this.",
             'Mid-semester bounce-back arc starts right here.',
-            'No drama \u2014 steady prep pushes this straight into B range.'
+            'No drama \u2014 steady prep pushes this straight into B range.',
+            'Scene control mein hai, ab thora turbo lagao.',
+            'Base set ho gayi \u2014 time to level up from C+ to B.'
         ],
         'C': [
             'Keeping it afloat. Time to trade reels for notes.',
             'Comeback season is officially open \u2014 shuru ho jao.',
-            'Still plenty of weightage left to flip the script.'
+            'Still plenty of weightage left to flip the script.',
+            'Neend se jaago boss \u2014 one solid streak changes everything.',
+            'You are way better than a C. Lock in and prove it.'
         ],
         'C-': [
             'Plot twist incoming if you lock in right now.',
             "Abhi game baqi hai \u2014 don't stop till the last assessment drops.",
-            'Chai banao, slides kholo, grab those easy marks.'
+            'Chai banao, slides kholo, grab those easy marks.',
+            'Border pe dance mat karo \u2014 push this safely up the ladder.',
+            'Serious prep time. Small jumps every week add up big.'
         ],
         'D+': [
             'Living on the edge \u2014 future-you will thank today-you for studying.',
             'Tight margin, totally recoverable with steady prep.',
-            'Chhote chhote marks add up fast from here. Keep pushing.'
+            'Chote chote marks add up fast from here. Keep pushing.',
+            'Phone side pe rakho aur seedha notes kholo \u2014 you can still save this.',
+            'Danger zone ke kareeb hai, ab full focus mode lagao.'
         ],
         'D': [
             'Still standing above the line. Protect that pass and climb.',
             'Every single mark counts right now \u2014 focus on the next one first.',
-            'Rough patch, not the final chapter. Himmat rakho, one step at a time.'
+            'Rough patch, not the final chapter. Himmat rakho, one step at a time.',
+            'Abhi bhi waqt hai \u2014 ask questions, clear concepts, and climb.',
+            'Tight spot, zero excuses now. Chip away mark by mark.'
         ],
         'F': [
             'Tough score, not a verdict. Talk to your instructor and chip away.',
             'Every comeback story starts here. Reset and fight back.',
-            "Don't stare at the red \u2014 lock in on the remaining weightage."
+            "Don't stare at the red \u2014 lock in on the remaining weightage.",
+            'Himmat mat haro \u2014 pick one topic today and start rebuilding.',
+            'Hard patch hai, par game khatam nahi hua. One step at a time.'
         ]
     };
 
     const MARKS_QUIPS_FINAL = {
         'A+': [
             'Mithai banto \u2014 A+ locked in, absolute domination.',
-            '100% graded and not even a scratch. Certified topper energy.'
+            '100% graded and not even a scratch. Certified topper energy.',
+            'Kamaal hi kar diya bhai \u2014 straight to the wall of fame.',
+            'Zero panic, pure results. Enjoy that A+ trophy.',
+            'Textbook perfection \u2014 transcript officially flexing.'
         ],
         'A': [
             '4.00 secured. Go grab that well-earned chai break.',
-            'Kamal kar diya \u2014 clean A locked in the books.'
+            'Kamal kar diya \u2014 clean A locked in the books.',
+            'Full sukoon wali feeling \u2014 solid A from start to finish.',
+            'Hard work paid off big time. Respect the 4.00.',
+            'Shabash \u2014 smooth landing right in A territory.'
         ],
         'A-': [
             'A- locked in. Clean, solid, zero regrets.',
-            'Shabash \u2014 strong finish, transcript is smiling.'
+            'Shabash \u2014 strong finish, transcript is smiling.',
+            'Zabardast effort \u2014 held strong all semester long.',
+            'Great run and a clean result. Be proud of this one.',
+            'Bara acha finish hai \u2014 well-deserved breather ahead.'
         ],
         'B+': [
             'B+ in the bag. Respectable work all semester.',
-            'Solid finish \u2014 steady grind paid off.'
+            'Solid finish \u2014 steady grind paid off.',
+            'Acha khasa score hai \u2014 clean B+ locked in.',
+            'Consistent effort, classy result. Onwards and upwards.',
+            'Good game \u2014 one notch shy of A-, plenty of momentum to carry forward.'
         ],
         'B': [
             'B locked in. Balanced, clean, and drama-free.',
-            'Good shift \u2014 survived the ragra with a clean B.'
+            'Good shift \u2014 survived the ragra with a clean B.',
+            'Theek thaak nahi, kaafi solid hai \u2014 B secured.',
+            'Steady hands all semester. Take a well-earned break.',
+            'Respectable finish \u2014 strong base built for what comes next.'
         ],
         'B-': [
             'B- secured. Not bad at all \u2014 on to the next semester.',
-            'Course wrapped up cleanly. Take a breather.'
+            'Course wrapped up cleanly. Take a breather.',
+            'Fair result after a long semester \u2014 aim higher next time.',
+            'Solidly cleared \u2014 keep this discipline rolling forward.',
+            'Shabash, made it through cleanly. Recharge and come back sharper.'
         ],
         'C+': [
             'C+ locked in. Safe and sound \u2014 chalk it up as a win.',
-            'Course cleared cleanly. Time to recharge.'
+            'Course cleared cleanly. Time to recharge.',
+            'Done and dusted \u2014 solid foundation to push past next semester.',
+            'Not bad at all, par tum is se behtar kar sakte ho.',
+            'Cleared with breathing room. Take the lessons and climb higher.'
         ],
         'C': [
             'Pass toh pass hota hai \u2014 C secured, move on in peace.',
-            'Survived the FAST ragra. That counts for a lot.'
+            'Survived the FAST ragra. That counts for a lot.',
+            'Course done \u2014 now reset your strategy and target B+ next semester.',
+            'Wrapped up safely. A little more consistency next time changes everything.',
+            'Made it through the grind \u2014 breathe, reflect, and aim higher.'
         ],
         'C-': [
             'Cleared this one \u2014 aglay sem mein isay B ya A banana hai.',
-            "Course wrapped up, lesson learned. You've got a much stronger semester in you."
+            "Course wrapped up, lesson learned. You've got a much stronger semester in you.",
+            'Credit secured, ab apna standard upar le kar jana hai.',
+            'Not your best score, and you know it. Use that hunger next semester.',
+            'Take what worked, fix what slipped, and come back way stronger.'
         ],
         'D+': [
             'Tough one, but you got through it. Use this as fuel to push higher next semester.',
-            'Ho gaya yeh course \u2014 now reset and aim way higher next sem.'
+            'Ho gaya yeh course \u2014 now reset and aim way higher next sem.',
+            'Hard lessons packed into one course. Start earlier next time and flip the story.',
+            'Credit mil gaya, ab aglay sem mein serious comeback dikhana hai.',
+            'Close finish \u2014 treat this as a wake-up call, not your ceiling.'
         ],
         'D': [
             'Rough finish, but the credit is yours. Regroup and make the next semester your comeback.',
-            'Tough semester on this one \u2014 take the lessons, lock in early next time, and climb.'
+            'Tough semester on this one \u2014 take the lessons, lock in early next time, and climb.',
+            'Is baar mushkil tha, aglay sem mein tayyari pehle se shuru karni hai.',
+            'Not where you wanted to land. Reset, fix the habits, and bounce back strong.',
+            'Credit earned, lessons noted \u2014 you are capable of way more than a D.'
         ],
         'F': [
             'Rough semester on this one \u2014 regroup, recharge, and come back stronger.',
-            "One course doesn't define you. Take a breath and bounce back next time."
+            "One course doesn't define you. Take a breath and bounce back next time.",
+            'Gir ke uthna hi game hai \u2014 clear your head and prepare smart next time.',
+            'Hard pill to swallow, par yeh end nahi hai. Reset and rebuild.',
+            'Give yourself a day off, then build a sharper plan for your comeback.'
         ]
     };
 
@@ -591,6 +653,22 @@
         if (key === 'F') return 'danger';
         if (key === 'D' || key === 'D+') return 'warn';
         return 'neutral';
+    }
+
+    function getNextMarksGradeQuip(tierLabel, gradedWeight, ungradedWeight, currentText) {
+        const key = typeof tierLabel === 'string' ? tierLabel.trim().toUpperCase() : '';
+        if (!Object.prototype.hasOwnProperty.call(MARKS_QUIPS_ACTIVE, key)) return '';
+        if (typeof gradedWeight !== 'number' || !Number.isFinite(gradedWeight) || gradedWeight <= 0) return '';
+        const isEarly = gradedWeight < 10;
+        const isFinal = (typeof ungradedWeight === 'number' && Number.isFinite(ungradedWeight) && ungradedWeight <= 0.01) ||
+            (ungradedWeight === undefined && gradedWeight >= 99.99);
+        const pool = isEarly ? MARKS_QUIPS_EARLY : (isFinal ? MARKS_QUIPS_FINAL[key] : MARKS_QUIPS_ACTIVE[key]);
+        if (!Array.isArray(pool) || pool.length === 0) return '';
+        if (pool.length === 1) return pool[0];
+        const idx = pool.indexOf(currentText);
+        if (idx === -1) return pool[0];
+        const offset = 1 + Math.floor(Math.random() * (pool.length - 1));
+        return pool[(idx + offset) % pool.length];
     }
     // ── EE_PURE_HELPERS_END ──
 
@@ -1823,31 +1901,86 @@
         sp.style.top = `${(-30 + Math.random() * 125).toFixed(1)}%`;
     }
 
-    function syncMarksGradeQuip(el, text, tone) {
+    function syncMarksGradeQuip(el, text, tone, ctx) {
         if (!el) return;
         const safeTone = tone || 'neutral';
         el.dataset.quipTone = safeTone;
-        el.textContent = '';
-        if (!text) return;
-        if (safeTone === 'final') {
-            const textSpan = document.createElement('span');
-            textSpan.className = 'ff-grade-quip-text';
-            textSpan.textContent = text;
-            el.appendChild(textSpan);
-            const timings = [
-                { delay: '0.3s', duration: '3.1s' },
-                { delay: '1.8s', duration: '3.4s' }
-            ];
-            timings.forEach((t) => {
-                const sp = document.createElement('span');
-                sp.className = 'ff-quip-sp';
-                sp.setAttribute('aria-hidden', 'true');
-                sp.style.animationDelay = t.delay;
-                sp.style.animationDuration = t.duration;
-                randomizeQuipSparkle(sp);
-                sp.addEventListener('animationiteration', () => randomizeQuipSparkle(sp));
-                el.appendChild(sp);
+        el._ffQuipText = text || '';
+        if (ctx && typeof ctx === 'object') {
+            el._ffQuipCtx = ctx;
+        }
+        if (!text) {
+            el.textContent = '';
+            el.removeAttribute('title');
+            el.removeAttribute('role');
+            el.removeAttribute('tabindex');
+            return;
+        }
+        const existingText = safeTone === 'final' ? el.querySelector('.ff-grade-quip-text') : null;
+        if (!existingText) {
+            el.textContent = '';
+        }
+        el.title = 'Click to roll';
+        el.setAttribute('role', 'button');
+        el.tabIndex = 0;
+
+        if (!el._ffQuipBound) {
+            el._ffQuipBound = true;
+            let isRolling = false;
+            const roll = () => {
+                if (isRolling || !el._ffQuipCtx) return;
+                const c = el._ffQuipCtx;
+                const next = getNextMarksGradeQuip(c.tierLabel, c.gradedWeight, c.ungradedWeight, el._ffQuipText);
+                if (!next || next === el._ffQuipText) return;
+                isRolling = true;
+                el.style.transform = 'scale(0.95)';
+                el.style.opacity = '0.45';
+                setTimeout(() => {
+                    if (!el.isConnected || !el._ffQuipCtx) {
+                        isRolling = false;
+                        return;
+                    }
+                    const latest = el._ffQuipCtx;
+                    const updated = latest === c ? next : (getNextMarksGradeQuip(latest.tierLabel, latest.gradedWeight, latest.ungradedWeight, el._ffQuipText) || next);
+                    const nextTone = getMarksGradeQuipTone(latest.tierLabel, latest.gradedWeight, latest.ungradedWeight);
+                    syncMarksGradeQuip(el, updated, nextTone, latest);
+                    el.style.transform = 'scale(1)';
+                    el.style.opacity = '1';
+                    setTimeout(() => { isRolling = false; }, 140);
+                }, 120);
+            };
+            el.addEventListener('click', roll);
+            el.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    roll();
+                }
             });
+        }
+
+        if (safeTone === 'final') {
+            if (existingText) {
+                existingText.textContent = text;
+            } else {
+                const textSpan = document.createElement('span');
+                textSpan.className = 'ff-grade-quip-text';
+                textSpan.textContent = text;
+                el.appendChild(textSpan);
+                const timings = [
+                    { delay: '0.3s', duration: '3.1s' },
+                    { delay: '1.8s', duration: '3.4s' }
+                ];
+                timings.forEach((t) => {
+                    const sp = document.createElement('span');
+                    sp.className = 'ff-quip-sp';
+                    sp.setAttribute('aria-hidden', 'true');
+                    sp.style.animationDelay = t.delay;
+                    sp.style.animationDuration = t.duration;
+                    randomizeQuipSparkle(sp);
+                    sp.addEventListener('animationiteration', () => randomizeQuipSparkle(sp));
+                    el.appendChild(sp);
+                });
+            }
         } else {
             el.textContent = text;
         }
@@ -1866,6 +1999,7 @@
         mountPopupGame,
         getMarksGradeQuip,
         getMarksGradeQuipTone,
+        getNextMarksGradeQuip,
         syncMarksGradeQuip,
         stopGame,
         isGamePlaying,
