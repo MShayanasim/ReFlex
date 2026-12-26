@@ -416,155 +416,11 @@
         return state;
     }
 
-    // ── Option B: Per-Student Hashed High-Score Sync Pure Helpers ────────────
-    const MAX_SCORE_MAP_ENTRIES = 6;
     const MAX_VALID_DINO_SCORE = 9999999;
-    const HASH_KEY_RE = /^[0-9a-f]{8}$/;
-    const PENDING_KEY_RE = /^([0-9a-f]{8}|_)$/;
-
-    function canonicalizeStudentId(raw) {
-        if (typeof raw !== 'string') return null;
-        const s = raw.trim().toLowerCase();
-        if (!s || s === 'default' || s === 'student' || s === 'user') return null;
-        const m = s.match(/^(\d{2})([a-z])-?(\d{4})$/) || s.match(/^([a-z])(\d{2})(\d{4})@/);
-        if (!m) return s;
-        return /^\d/.test(m[1]) ? `${m[2]}${m[1]}${m[3]}` : `${m[1]}${m[2]}${m[3]}`;
-    }
-
-    function hashStudentKey(rawId) {
-        const canonical = canonicalizeStudentId(rawId);
-        if (!canonical) return null;
-        const input = `rf-dino-v1:${canonical}`;
-        let h = 0x811c9dc5;
-        for (let i = 0; i < input.length; i++) h = Math.imul(h ^ input.charCodeAt(i), 0x01000193);
-        return (h >>> 0).toString(16).padStart(8, '0');
-    }
 
     function sanitizePositiveScore(raw) {
         const n = Number(raw);
         return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), MAX_VALID_DINO_SCORE) : 0;
-    }
-
-    function sanitizeDay(raw) {
-        const n = Number(raw);
-        return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
-    }
-
-    function sanitizeScoreEntry(raw) {
-        const isArr = Array.isArray(raw);
-        const score = sanitizePositiveScore(isArr ? raw[0] : raw);
-        return score > 0 ? [score, isArr ? sanitizeDay(raw[1]) : 0] : null;
-    }
-
-    function sanitizeScoreMap(raw) {
-        const out = {};
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-        for (const k of Object.keys(raw)) {
-            if (!HASH_KEY_RE.test(k)) continue;
-            const entry = sanitizeScoreEntry(raw[k]);
-            if (entry) out[k] = entry;
-        }
-        return out;
-    }
-
-    function sanitizePendingMap(raw, maxEntries) {
-        const cap = typeof maxEntries === 'number' && maxEntries >= 1 ? Math.floor(maxEntries) : MAX_SCORE_MAP_ENTRIES;
-        const out = {};
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-        const pairs = [];
-        for (const k of Object.keys(raw)) {
-            if (!PENDING_KEY_RE.test(k)) continue;
-            const score = sanitizePositiveScore(raw[k]);
-            if (score > 0) pairs.push([k, score]);
-        }
-        pairs.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-        for (let i = 0; i < Math.min(pairs.length, cap); i++) out[pairs[i][0]] = pairs[i][1];
-        return out;
-    }
-
-    function mergeScoreEntries(a, b) {
-        if (!a) return b ? [b[0], b[1]] : null;
-        if (!b || a[0] > b[0]) return [a[0], a[1]];
-        return b[0] > a[0] ? [b[0], b[1]] : [a[0], Math.max(a[1], b[1])];
-    }
-
-    function mergeBestScoreMaps(mapA, mapB) {
-        const a = sanitizeScoreMap(mapA);
-        const b = sanitizeScoreMap(mapB);
-        const out = {};
-        for (const k of Object.keys(a)) out[k] = [a[k][0], a[k][1]];
-        for (const k of Object.keys(b)) out[k] = mergeScoreEntries(out[k] || null, b[k]);
-        return out;
-    }
-
-    function mergePendingMaps(mapA, mapB) {
-        const a = sanitizePendingMap(mapA, MAX_SCORE_MAP_ENTRIES * 2);
-        const b = sanitizePendingMap(mapB, MAX_SCORE_MAP_ENTRIES * 2);
-        const combined = { ...a };
-        for (const k of Object.keys(b)) combined[k] = Math.max(combined[k] || 0, b[k]);
-        return sanitizePendingMap(combined, MAX_SCORE_MAP_ENTRIES);
-    }
-
-    function pruneBestScoreMap(map, activeHash, maxEntries) {
-        const cap = typeof maxEntries === 'number' && maxEntries >= 1 ? Math.floor(maxEntries) : MAX_SCORE_MAP_ENTRIES;
-        const clean = sanitizeScoreMap(map);
-        const keys = Object.keys(clean);
-        if (keys.length <= cap) return clean;
-        const protect = typeof activeHash === 'string' && HASH_KEY_RE.test(activeHash) ? activeHash : null;
-        keys.sort((a, b) => {
-            if (protect && (a === protect || b === protect)) return a === protect ? -1 : 1;
-            const ea = clean[a], eb = clean[b];
-            return (eb[1] - ea[1]) || (eb[0] - ea[0]) || (a < b ? -1 : a > b ? 1 : 0);
-        });
-        const out = {};
-        for (let i = 0; i < cap; i++) out[keys[i]] = [clean[keys[i]][0], clean[keys[i]][1]];
-        return out;
-    }
-
-    function scoreMapsEqual(mapA, mapB) {
-        const a = sanitizeScoreMap(mapA), b = sanitizeScoreMap(mapB);
-        const keys = Object.keys(a);
-        if (keys.length !== Object.keys(b).length) return false;
-        return keys.every((k) => b[k] && a[k][0] === b[k][0] && a[k][1] === b[k][1]);
-    }
-
-    function pendingMapsEqual(mapA, mapB) {
-        const a = sanitizePendingMap(mapA, MAX_SCORE_MAP_ENTRIES);
-        const b = sanitizePendingMap(mapB, MAX_SCORE_MAP_ENTRIES);
-        const keys = Object.keys(a);
-        if (keys.length !== Object.keys(b).length) return false;
-        return keys.every((k) => a[k] === b[k]);
-    }
-
-    function planScopedBestScoreSync(input) {
-        const opts = input && typeof input === 'object' ? input : {};
-        const cleanLocal = sanitizeScoreMap(opts.localMap);
-        const cleanSync = sanitizeScoreMap(opts.syncMap);
-        const cleanPending = sanitizePendingMap(opts.pendingMap, MAX_SCORE_MAP_ENTRIES);
-        const hash = typeof opts.activeHash === 'string' && HASH_KEY_RE.test(opts.activeHash) ? opts.activeHash : null;
-        if (!hash) {
-            return { nextLocalMap: cleanLocal, nextSyncMap: cleanSync, nextPendingMap: cleanPending, writeLocal: false, writeSync: false, writePending: false, clearLegacy: false, activeBest: 0 };
-        }
-        const cleanLegacy = sanitizePositiveScore(opts.legacyScore);
-        const baseMerged = mergeBestScoreMaps(cleanLocal, cleanSync);
-        const existingScore = baseMerged[hash] ? baseMerged[hash][0] : 0;
-        const bestForActive = Math.max(existingScore, cleanPending[hash] || 0, cleanPending._ || 0, cleanLegacy, sanitizePositiveScore(opts.candidateScore));
-        if (bestForActive > existingScore) baseMerged[hash] = [bestForActive, sanitizeDay(opts.todayDay)];
-        const finalMap = pruneBestScoreMap(baseMerged, hash, MAX_SCORE_MAP_ENTRIES);
-        const nextPendingMap = {};
-        for (const k of Object.keys(cleanPending)) {
-            if (k !== hash && k !== '_') nextPendingMap[k] = cleanPending[k];
-        }
-        return {
-            nextLocalMap: finalMap,
-            nextSyncMap: finalMap,
-            nextPendingMap,
-            writeLocal: !scoreMapsEqual(cleanLocal, finalMap),
-            writeSync: !scoreMapsEqual(cleanSync, finalMap),
-            writePending: !pendingMapsEqual(cleanPending, nextPendingMap),
-            clearLegacy: cleanLegacy > 0,
-            activeBest: finalMap[hash] ? finalMap[hash][0] : 0
-        };
     }
 
     function isPhoneTouchEnvironment(env) {
@@ -582,11 +438,7 @@
 
     // ── Runtime State ────────────────────────────────────────────────────────
     const NIGHT_STORAGE_KEY = 'ff_ee_night_seen_date';
-    const DINO_BEST_MAP_KEY = 'ff_ee_dino_best_map';
-    const DINO_PENDING_KEY = 'ff_ee_dino_best_pending';
-    const LAST_STUDENT_HASH_KEY = 'ff_ee_last_student_hash';
-    const SESSION_SYNCED_HASH_KEY = 'ff_ee_synced_hash';
-    const DINO_LEGACY_BEST_KEY = 'ff_ee_dino_best';
+    const DINO_BEST_KEY = 'ff_ee_dino_best';
     const GAME_OVER_COOLDOWN_MS = 280;
 
     let _inited = false;
@@ -601,11 +453,7 @@
     let _game = null;
     let _bestScore = 0;
     let _bestLoaded = false;
-    let _activeStudentHash = null;
-    let _storageBusy = false;
-    let _queuedSync = null;
-    let _syncGen = 0;
-    let _authRetryTimer = null;
+    let _pendingSave = false;
 
     function isUiEnabled() {
         try { return localStorage.getItem('ff_ui_enabled') !== 'false'; }
@@ -665,43 +513,11 @@
         catch (e) {}
     }
 
-    function safeStorageRemove(store, key) {
-        try { if (store) store.removeItem(key); }
-        catch (e) {}
-    }
-
-    function readLocalJsonMirror(key) {
-        const raw = safeStorageGet(window.localStorage, key);
-        if (!raw) return null;
-        try { return JSON.parse(raw); }
-        catch (e) { return null; }
-    }
-
-    function writeLocalJsonMirror(key, obj, removeIfEmpty) {
-        if (removeIfEmpty && (!obj || Object.keys(obj).length === 0)) {
-            safeStorageRemove(window.localStorage, key);
-            return;
-        }
-        try { safeStorageSet(window.localStorage, key, JSON.stringify(obj || {})); }
-        catch (e) {}
-    }
-
-    function getTodayDayNumber() {
-        return Math.floor(Date.now() / 86400000);
-    }
-
     function isLoginPage() {
         try {
             const path = ((location.pathname || '') + (location.hash || '')).toLowerCase();
             if (path.includes('/login')) return true;
             return Boolean(document.querySelector('.m-login, input[type="password"]'));
-        } catch (e) { return false; }
-    }
-
-    function isAuthenticatedFlexPage() {
-        try {
-            if (isLoginPage() || isCloudflare()) return false;
-            return Boolean(document.querySelector('#m_header, #m_aside_left, .m-page, #ff-root'));
         } catch (e) { return false; }
     }
 
@@ -712,75 +528,17 @@
         return n;
     }
 
-    function extractStudentIdDirect() {
-        try {
-            const emailEl = document.querySelector('#m_header_topbar .m-card-user__email, .m-topbar__user-profile .m-card-user__email, .m-card-user__email');
-            const email = emailEl ? (emailEl.textContent || '').trim().toLowerCase() : '';
-            if (email.includes('@')) return email;
-            const nameEl = document.querySelector('#m_header_topbar .m-topbar__username, .m-topbar__username, .m-topbar .username');
-            const cleaned = nameEl ? (nameEl.textContent || '').replace(/^(hello|hi|welcome)[,:\s]+/i, '').replace(/\s+/g, ' ').trim().toLowerCase() : '';
-            if (cleaned && cleaned !== 'student' && cleaned !== 'user') {
-                return cleaned.replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || null;
-            }
-        } catch (e) {}
-        return null;
-    }
-
-    function getLastKnownStudentHash() {
-        const stored = safeStorageGet(window.localStorage, LAST_STUDENT_HASH_KEY);
-        return typeof stored === 'string' && HASH_KEY_RE.test(stored) ? stored : null;
-    }
-
     function isPopupContext() {
         return Boolean(document.documentElement && document.documentElement.dataset && document.documentElement.dataset.ffEeNoAutoboot === '1');
-    }
-
-    function resolveActiveStudentHash() {
-        if (isPopupContext()) return _activeStudentHash || getLastKnownStudentHash();
-        if (!isAuthenticatedFlexPage()) return null;
-        let rawId = null;
-        try { rawId = typeof window.ffGetCurrentStudentId === 'function' ? window.ffGetCurrentStudentId() : null; } catch (e) {}
-        const hash = hashStudentKey(rawId || extractStudentIdDirect());
-        if (hash && safeStorageGet(window.localStorage, LAST_STUDENT_HASH_KEY) !== hash) {
-            safeStorageSet(window.localStorage, LAST_STUDENT_HASH_KEY, hash);
-            const store = typeof chrome !== 'undefined' && chrome.storage ? chrome.storage.local : null;
-            chromeStorageWrite(store, LAST_STUDENT_HASH_KEY, hash, false);
-        }
-        return hash;
-    }
-
-    function handleStudentContextChange(newHash) {
-        if (!newHash || !_activeStudentHash || newHash === _activeStudentHash) return;
-        _syncGen += 1;
-        _activeStudentHash = newHash;
-        _bestScore = 0;
-        _bestLoaded = false;
-        _storageBusy = false;
-        _queuedSync = null;
-        if (_game && _game.state && _game.state.status !== 'playing') {
-            Object.assign(_game.state, { best: 0, initialBest: 0, newBestAnnounced: false, isNewBestFlash: false, flashTimer: 0, milestoneText: '' });
-            updateHud(_game);
-        }
-    }
-
-    function computeOfflineBest(localMap, pendingMap, legacy, ownerHash) {
-        const owner = ownerHash || getLastKnownStudentHash();
-        return Math.max(owner && localMap[owner] ? localMap[owner][0] : 0, owner ? (pendingMap[owner] || 0) : 0, pendingMap._ || 0, legacy);
-    }
-
-    function readBaselineFromMirrors(hash) {
-        return computeOfflineBest(
-            sanitizeScoreMap(readLocalJsonMirror(DINO_BEST_MAP_KEY)),
-            sanitizePendingMap(readLocalJsonMirror(DINO_PENDING_KEY), MAX_SCORE_MAP_ENTRIES),
-            sanitizePositiveScore(safeStorageGet(window.localStorage, DINO_LEGACY_BEST_KEY)),
-            hash
-        );
     }
 
     function syncHigherBestScore(raw) {
         const clean = sanitizePositiveScore(raw);
         if (clean <= 0) return;
-        if (clean > _bestScore) _bestScore = clean;
+        if (clean > _bestScore) {
+            _bestScore = clean;
+            safeStorageSet(window.localStorage, DINO_BEST_KEY, String(clean));
+        }
         if (!_game || !_game.state) return;
         const st = _game.state;
         if (_bestScore > st.best) st.best = _bestScore;
@@ -797,174 +555,19 @@
         updateHud(_game);
     }
 
-    function chromeStorageWrite(areaObj, key, obj, removeIfEmpty) {
-        const ignoreErr = () => { if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.lastError) { /* ignore */ } };
-        try {
-            if (!areaObj) return;
-            if (obj === null || (removeIfEmpty && Object.keys(obj).length === 0)) {
-                if (typeof areaObj.remove === 'function') areaObj.remove(key, ignoreErr);
-            } else if (typeof areaObj.set === 'function') {
-                areaObj.set({ [key]: obj }, ignoreErr);
-            }
-        } catch (e) {}
-    }
-
-    function readLocalAndSyncParallel(localKeys, syncKeys, cb) {
-        let doneLocal = false, doneSync = false, finished = false, localData = {}, syncData = {}, syncAvailable = false;
-        const finish = () => {
-            if (!finished && doneLocal && doneSync) { finished = true; cb({ localData, syncData, syncAvailable }); }
-        };
-        const readArea = (area, keys, isSync) => {
-            if (!area || typeof area.get !== 'function') { if (isSync) doneSync = true; else doneLocal = true; return; }
-            try {
-                area.get(keys, (data) => {
-                    if (!(chrome.runtime && chrome.runtime.lastError) && data && typeof data === 'object') {
-                        if (isSync) { syncData = data; syncAvailable = true; } else { localData = data; }
-                    }
-                    if (isSync) doneSync = true; else doneLocal = true;
-                    finish();
-                });
-            } catch (e) { if (isSync) doneSync = true; else doneLocal = true; }
-        };
-        const store = typeof chrome !== 'undefined' && chrome.storage ? chrome.storage : null;
-        readArea(store && store.local, localKeys, false);
-        readArea(store && store.sync, syncKeys, true);
-        finish();
-    }
-
-    function clearAuthRetryTimer() {
-        if (_authRetryTimer !== null) { clearTimeout(_authRetryTimer); _authRetryTimer = null; }
-    }
-
-    function runAuthBestScoreSync(options) {
-        const opts = options && typeof options === 'object' ? options : {};
-        const hash = resolveActiveStudentHash();
-        if (!hash) {
-            if (isAuthenticatedFlexPage() && _authRetryTimer === null) {
-                _authRetryTimer = setTimeout(() => { _authRetryTimer = null; runAuthBestScoreSync(); }, 800);
-            }
-            if (typeof opts.onDone === 'function') opts.onDone(_bestScore);
-            return;
-        }
-        clearAuthRetryTimer();
-        handleStudentContextChange(hash);
-        _activeStudentHash = hash;
-        const mirrorBest = readBaselineFromMirrors(hash);
-        if (mirrorBest > _bestScore) syncHigherBestScore(mirrorBest);
-
-        const reqCandidate = sanitizePositiveScore(opts.candidateScore);
-        // Session-gate fast path: 0 chrome.storage reads on repeat reloads inside the same tab session
-        if (!opts.force && reqCandidate <= 0) {
-            const sessionSynced = safeStorageGet(window.sessionStorage, SESSION_SYNCED_HASH_KEY) === hash;
-            const hasMirror = safeStorageGet(window.localStorage, DINO_BEST_MAP_KEY) !== null;
-            const hasPending = Boolean(safeStorageGet(window.localStorage, DINO_PENDING_KEY));
-            const hasLegacy = sanitizePositiveScore(safeStorageGet(window.localStorage, DINO_LEGACY_BEST_KEY)) > 0;
-            if (sessionSynced && hasMirror && !hasPending && !hasLegacy) {
-                _bestLoaded = true;
-                if (typeof opts.onDone === 'function') opts.onDone(_bestScore);
-                return;
-            }
-        }
-        // In-tab single-flight serialization queue prevents overlapping reads/writes from regressing scores
-        if (_storageBusy) {
-            if (!_queuedSync) _queuedSync = { force: Boolean(opts.force), candidateScore: reqCandidate, callbacks: [] };
-            else {
-                if (opts.force) _queuedSync.force = true;
-                if (reqCandidate > _queuedSync.candidateScore) _queuedSync.candidateScore = reqCandidate;
-            }
-            if (typeof opts.onDone === 'function') _queuedSync.callbacks.push(opts.onDone);
-            return;
-        }
-
-        _storageBusy = true;
-        const gen = _syncGen;
-        readLocalAndSyncParallel([DINO_BEST_MAP_KEY, DINO_PENDING_KEY, DINO_LEGACY_BEST_KEY, LAST_STUDENT_HASH_KEY], [DINO_BEST_MAP_KEY], ({ localData, syncData, syncAvailable }) => {
-            if (gen !== _syncGen) return;
-            const rawLocalMirror = readLocalJsonMirror(DINO_BEST_MAP_KEY);
-            const chromeLocalMap = sanitizeScoreMap(localData[DINO_BEST_MAP_KEY]);
-            const rawPendingMirror = readLocalJsonMirror(DINO_PENDING_KEY);
-            const chromePendingMap = sanitizePendingMap(localData[DINO_PENDING_KEY], MAX_SCORE_MAP_ENTRIES);
-            const legacyScore = Math.max(sanitizePositiveScore(localData[DINO_LEGACY_BEST_KEY]), sanitizePositiveScore(safeStorageGet(window.localStorage, DINO_LEGACY_BEST_KEY)));
-            const plan = planScopedBestScoreSync({
-                localMap: mergeBestScoreMaps(chromeLocalMap, rawLocalMirror),
-                syncMap: syncAvailable ? sanitizeScoreMap(syncData[DINO_BEST_MAP_KEY]) : {},
-                pendingMap: mergePendingMaps(chromePendingMap, rawPendingMirror),
-                legacyScore,
-                activeHash: hash,
-                candidateScore: Math.max(reqCandidate, _bestScore),
-                todayDay: getTodayDayNumber()
-            });
-
-            const store = typeof chrome !== 'undefined' && chrome.storage ? chrome.storage : null;
-            if (plan.writeLocal || safeStorageGet(window.localStorage, DINO_BEST_MAP_KEY) === null || !scoreMapsEqual(rawLocalMirror, plan.nextLocalMap)) {
-                writeLocalJsonMirror(DINO_BEST_MAP_KEY, plan.nextLocalMap, false);
-            }
-            if (!scoreMapsEqual(chromeLocalMap, plan.nextLocalMap)) chromeStorageWrite(store && store.local, DINO_BEST_MAP_KEY, plan.nextLocalMap, false);
-            if (syncAvailable && plan.writeSync) chromeStorageWrite(store && store.sync, DINO_BEST_MAP_KEY, plan.nextSyncMap, false);
-            if (plan.writePending || !pendingMapsEqual(rawPendingMirror, plan.nextPendingMap)) writeLocalJsonMirror(DINO_PENDING_KEY, plan.nextPendingMap, true);
-            if (!pendingMapsEqual(chromePendingMap, plan.nextPendingMap)) chromeStorageWrite(store && store.local, DINO_PENDING_KEY, plan.nextPendingMap, true);
-            if (plan.clearLegacy) {
-                safeStorageRemove(window.localStorage, DINO_LEGACY_BEST_KEY);
-                chromeStorageWrite(store && store.local, DINO_LEGACY_BEST_KEY, null, true);
-            }
-            if (syncAvailable) safeStorageSet(window.sessionStorage, SESSION_SYNCED_HASH_KEY, hash);
-            if (!isPopupContext() && localData[LAST_STUDENT_HASH_KEY] !== hash) {
-                chromeStorageWrite(store && store.local, LAST_STUDENT_HASH_KEY, hash, false);
-            }
-            _bestLoaded = true;
-            if (plan.activeBest > _bestScore) syncHigherBestScore(plan.activeBest);
-            _storageBusy = false;
-            if (typeof opts.onDone === 'function') opts.onDone(_bestScore);
-            if (!_storageBusy && _queuedSync) {
-                const next = _queuedSync;
-                _queuedSync = null;
-                runAuthBestScoreSync({
-                    force: next.force,
-                    candidateScore: next.candidateScore,
-                    onDone: (s) => next.callbacks.forEach((fn) => fn(s))
-                });
-            }
-        });
-    }
-
-    function applyExternalScoreChange(key, rawVal, updateMirror) {
-        const targetHash = _activeStudentHash || getLastKnownStudentHash();
-        if (key === DINO_BEST_MAP_KEY) {
-            const map = sanitizeScoreMap(rawVal);
-            if (!targetHash || !map[targetHash]) return;
-            syncHigherBestScore(map[targetHash][0]);
-            if (updateMirror) {
-                const cur = sanitizeScoreMap(readLocalJsonMirror(DINO_BEST_MAP_KEY));
-                const merged = pruneBestScoreMap(mergeBestScoreMaps(cur, map), targetHash, MAX_SCORE_MAP_ENTRIES);
-                if (!scoreMapsEqual(cur, merged)) writeLocalJsonMirror(DINO_BEST_MAP_KEY, merged, false);
-            }
-        } else if (key === DINO_PENDING_KEY) {
-            const pMap = sanitizePendingMap(rawVal, MAX_SCORE_MAP_ENTRIES);
-            const candidate = Math.max(targetHash ? (pMap[targetHash] || 0) : 0, pMap._ || 0);
-            if (candidate > 0) syncHigherBestScore(candidate);
-        }
-    }
-
     function bindBestScoreSyncListeners() {
         if (_storageSyncBound) return;
         _storageSyncBound = true;
         try {
             window.addEventListener('storage', (e) => {
-                if (!e || (e.key !== DINO_BEST_MAP_KEY && e.key !== DINO_PENDING_KEY)) return;
-                let parsed = null;
-                try { parsed = e.newValue ? JSON.parse(e.newValue) : null; } catch (err) {}
-                applyExternalScoreChange(e.key, parsed, false);
+                if (e && e.key === DINO_BEST_KEY) syncHigherBestScore(e.newValue);
             });
         } catch (e) {}
         try {
             if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged && typeof chrome.storage.onChanged.addListener === 'function') {
                 chrome.storage.onChanged.addListener((changes, area) => {
-                    if (!changes) return;
-                    if ((area === 'local' || area === 'sync') && changes[DINO_BEST_MAP_KEY]) {
-                        applyExternalScoreChange(DINO_BEST_MAP_KEY, changes[DINO_BEST_MAP_KEY].newValue, true);
-                    }
-                    if (area === 'local' && changes[DINO_PENDING_KEY]) {
-                        applyExternalScoreChange(DINO_PENDING_KEY, changes[DINO_PENDING_KEY].newValue, false);
+                    if (area === 'local' && changes && changes[DINO_BEST_KEY]) {
+                        syncHigherBestScore(changes[DINO_BEST_KEY].newValue);
                     }
                 });
             }
@@ -972,65 +575,63 @@
     }
 
     function loadBestScore(cb) {
-        const hash = resolveActiveStudentHash();
-        if (hash) { runAuthBestScoreSync({ force: true, onDone: cb }); return; }
-        // Logged-out / HTTP 503 page: local-only read (0 chrome.storage.sync calls)
-        const mirrorBest = readBaselineFromMirrors(null);
-        if (mirrorBest > _bestScore) syncHigherBestScore(mirrorBest);
-        const gen = _syncGen;
-        const finishLocal = (val) => {
-            if (gen !== _syncGen) return;
+        const localBest = sanitizePositiveScore(safeStorageGet(window.localStorage, DINO_BEST_KEY));
+        if (localBest > _bestScore) _bestScore = localBest;
+        const finish = (val) => {
             _bestLoaded = true;
-            if (val > _bestScore) syncHigherBestScore(val);
+            syncHigherBestScore(val);
             if (typeof cb === 'function') cb(_bestScore);
         };
         try {
             if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local && typeof chrome.storage.local.get === 'function') {
-                chrome.storage.local.get([DINO_BEST_MAP_KEY, DINO_PENDING_KEY, DINO_LEGACY_BEST_KEY], (data) => {
-                    if (gen !== _syncGen) return;
-                    if (chrome.runtime && chrome.runtime.lastError) { finishLocal(_bestScore); return; }
-                    const localMap = mergeBestScoreMaps(data ? data[DINO_BEST_MAP_KEY] : null, readLocalJsonMirror(DINO_BEST_MAP_KEY));
-                    const pendingMap = mergePendingMaps(data ? data[DINO_PENDING_KEY] : null, readLocalJsonMirror(DINO_PENDING_KEY));
-                    const legacy = Math.max(sanitizePositiveScore(data ? data[DINO_LEGACY_BEST_KEY] : 0), sanitizePositiveScore(safeStorageGet(window.localStorage, DINO_LEGACY_BEST_KEY)));
-                    finishLocal(Math.max(_bestScore, computeOfflineBest(localMap, pendingMap, legacy, null)));
+                chrome.storage.local.get([DINO_BEST_KEY], (data) => {
+                    if (chrome.runtime && chrome.runtime.lastError) { finish(_bestScore); return; }
+                    finish(Math.max(_bestScore, sanitizePositiveScore(data ? data[DINO_BEST_KEY] : 0)));
                 });
                 return;
             }
         } catch (e) {}
-        finishLocal(_bestScore);
+        finish(_bestScore);
     }
 
-    function saveBestScore(score) {
+    function saveBestScore(score, opts) {
         const clean = sanitizePositiveScore(score);
         if (clean <= 0) return;
-        const hash = resolveActiveStudentHash();
-        if (hash) {
-            handleStudentContextChange(hash);
-            _activeStudentHash = hash;
-            if (clean > _bestScore) _bestScore = clean;
-            const curMirror = sanitizeScoreMap(readLocalJsonMirror(DINO_BEST_MAP_KEY));
-            if (clean > (curMirror[hash] ? curMirror[hash][0] : 0)) {
-                curMirror[hash] = [clean, getTodayDayNumber()];
-                writeLocalJsonMirror(DINO_BEST_MAP_KEY, pruneBestScoreMap(curMirror, hash, MAX_SCORE_MAP_ENTRIES), false);
-            }
-            runAuthBestScoreSync({ force: true, candidateScore: clean });
+        const target = Math.max(_bestScore, sanitizePositiveScore(safeStorageGet(window.localStorage, DINO_BEST_KEY)), clean);
+        _bestScore = target;
+        safeStorageSet(window.localStorage, DINO_BEST_KEY, String(target));
+
+        const localArea = typeof chrome !== 'undefined' && chrome.storage ? chrome.storage.local : null;
+        if (!localArea) return;
+        const ignoreErr = () => { if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.lastError) { /* ignore */ } };
+
+        if (opts && opts.immediate) {
+            _pendingSave = false;
+            try {
+                if (typeof localArea.set === 'function') localArea.set({ [DINO_BEST_KEY]: target }, ignoreErr);
+            } catch (e) {}
             return;
         }
-        if (clean > _bestScore) _bestScore = clean;
-        // Logged-out / HTTP 503 page: tag with last known student hash (or '_') and keep strictly local (0 sync writes)
-        const ownerKey = getLastKnownStudentHash() || '_';
-        const nextMirror = mergePendingMaps(readLocalJsonMirror(DINO_PENDING_KEY), { [ownerKey]: clean });
-        writeLocalJsonMirror(DINO_PENDING_KEY, nextMirror, false);
+
+        _pendingSave = true;
         try {
-            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local && typeof chrome.storage.local.get === 'function') {
-                chrome.storage.local.get([DINO_PENDING_KEY], (data) => {
-                    if (chrome.runtime && chrome.runtime.lastError) return;
-                    const stored = sanitizePendingMap(data ? data[DINO_PENDING_KEY] : null, MAX_SCORE_MAP_ENTRIES);
-                    const merged = mergePendingMaps(stored, nextMirror);
-                    if (!pendingMapsEqual(stored, merged)) chromeStorageWrite(chrome.storage.local, DINO_PENDING_KEY, merged, false);
+            if (typeof localArea.get === 'function') {
+                localArea.get([DINO_BEST_KEY], (data) => {
+                    if (chrome.runtime && chrome.runtime.lastError) { _pendingSave = false; return; }
+                    const stored = sanitizePositiveScore(data ? data[DINO_BEST_KEY] : 0);
+                    const finalBest = Math.max(target, stored);
+                    if (finalBest > stored && typeof localArea.set === 'function') {
+                        localArea.set({ [DINO_BEST_KEY]: finalBest }, ignoreErr);
+                    }
+                    _pendingSave = false;
+                    if (finalBest > _bestScore) syncHigherBestScore(finalBest);
                 });
+            } else {
+                _pendingSave = false;
             }
-        } catch (e) {}
+        } catch (e) {
+            _pendingSave = false;
+        }
     }
 
     // ── 1. Late-Night Greeting (12:00 AM - 3:59 AM, Option A Whisper Toast) ──
@@ -1608,6 +1209,7 @@
         if (g.activeJumpPointers) g.activeJumpPointers.clear();
         if (g.onBlur) window.removeEventListener('blur', g.onBlur);
         if (g.onVisibility) document.removeEventListener('visibilitychange', g.onVisibility);
+        if (g.onPageHide) window.removeEventListener('pagehide', g.onPageHide);
         if (g.onTheme) window.removeEventListener('ff-theme-changed', g.onTheme);
         if (g.onDocPointerDown) document.removeEventListener('pointerdown', g.onDocPointerDown, true);
         if (g.onFocusIn) document.removeEventListener('focusin', g.onFocusIn, true);
@@ -1687,7 +1289,7 @@
             state: createDinoState(_bestScore),
             rafId: null, lastTs: 0, engaged: false, resizeObserver: null,
             onResize: null, onKeyDown: null, onKeyUp: null, onPointerUp: null,
-            onPointerCancel: null, onBlur: null, onVisibility: null, onTheme: null,
+            onPointerCancel: null, onBlur: null, onVisibility: null, onPageHide: null, onTheme: null,
             onDocPointerDown: null, onFocusIn: null
         };
         _game = game;
@@ -1812,6 +1414,7 @@
         game.onVisibility = () => {
             if (_game !== game) return;
             if (document.hidden && game.state.status === 'playing') {
+                if (game.state.score > _bestScore) saveBestScore(game.state.score);
                 game.activeDuckPointers.clear();
                 game.activeJumpPointers.clear();
                 game.state.ducking = false;
@@ -1820,6 +1423,13 @@
                 cancelGameLoop(game);
                 updateHud(game);
                 drawSkinAFrame(game);
+            }
+        };
+
+        game.onPageHide = () => {
+            if (_game !== game) return;
+            if ((game.state && game.state.score > _bestScore) || _pendingSave) {
+                saveBestScore(Math.max(game.state ? game.state.score : 0, _bestScore), { immediate: true });
             }
         };
 
@@ -1850,6 +1460,7 @@
         window.addEventListener('keyup', game.onKeyUp);
         window.addEventListener('blur', game.onBlur);
         document.addEventListener('visibilitychange', game.onVisibility);
+        window.addEventListener('pagehide', game.onPageHide);
         window.addEventListener('ff-theme-changed', game.onTheme);
 
         syncCanvasSize(game);
@@ -1862,7 +1473,6 @@
     function mountEmptyMarksGameTrigger(emptyEl) {
         stopGame();
         if (!emptyEl || !isUiEnabled() || isCloudflare()) return;
-        runAuthBestScoreSync();
         if (emptyEl.querySelector('.ff-ee-empty-trigger')) return;
 
         const holder = el('div', 'ff-ee-empty-trigger');
@@ -2000,7 +1610,6 @@
         _inited = true;
         bindBestScoreSyncListeners();
         if (!maybeMountServerDownPage()) {
-            runAuthBestScoreSync();
             maybeShowLateNightToast();
         }
     }
@@ -2011,7 +1620,6 @@
             return;
         }
         if (!maybeMountServerDownPage()) {
-            runAuthBestScoreSync();
             maybeShowLateNightToast();
         }
     }
@@ -2019,7 +1627,6 @@
     function tearDown(options) {
         const force = Boolean(options && options.force);
         clearNightTimer();
-        clearAuthRetryTimer();
         if (_wiggleTimer !== null) {
             clearTimeout(_wiggleTimer);
             _wiggleTimer = null;
@@ -2051,26 +1658,6 @@
 
     function mountPopupGame(container, opts) {
         bindBestScoreSyncListeners();
-        try {
-            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local && typeof chrome.storage.local.get === 'function') {
-                chrome.storage.local.get([LAST_STUDENT_HASH_KEY, 'ff_active_student_id', 'ff_remember_meta'], (data) => {
-                    if (chrome.runtime && chrome.runtime.lastError) return;
-                    const storedHash = data && typeof data[LAST_STUDENT_HASH_KEY] === 'string' && HASH_KEY_RE.test(data[LAST_STUDENT_HASH_KEY])
-                        ? data[LAST_STUDENT_HASH_KEY]
-                        : null;
-                    const h = storedHash
-                        || hashStudentKey(data && data.ff_active_student_id)
-                        || hashStudentKey(data && data.ff_remember_meta && data.ff_remember_meta.roll);
-                    if (h) {
-                        if (safeStorageGet(window.localStorage, LAST_STUDENT_HASH_KEY) !== h) {
-                            safeStorageSet(window.localStorage, LAST_STUDENT_HASH_KEY, h);
-                        }
-                        _activeStudentHash = h;
-                        if (_game) loadBestScore();
-                    }
-                });
-            }
-        } catch (e) {}
         return mountDinoGame(container, opts);
     }
 

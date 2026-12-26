@@ -229,6 +229,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (replayBtn) {
         replayBtn.addEventListener('click', () => {
+            closePopupGame();
             if (replayNotice) replayNotice.style.display = 'none';
             chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
                 if (!tabs || !tabs[0]) {
