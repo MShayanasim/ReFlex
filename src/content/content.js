@@ -1563,16 +1563,15 @@ window.ffInitLoginAutoSignIn = ffInitLoginAutoSignIn;
 // ══════════════════════════════════════════════════════════════════════════
 
 const FF_UPDATE_CONFIG = {
-    versionKey: 'v330',
-    storageKey: 'ff_update_v330_note_dismissed',
-    pillText: "🎉 What's New in v3.3",
+    versionKey: 'v340',
+    storageKey: 'ff_update_v340_note_dismissed',
+    pillText: "🎉 What's New in v3.4",
     pillCta: "See updates &rarr;",
-    badgeText: "🎉 WHAT'S NEW IN v3.3",
-    subtitle: "ReFlex has been updated to v3.3!",
+    badgeText: "🎉 WHAT'S NEW IN v3.4",
+    subtitle: "ReFlex has been updated to v3.4!",
     highlights: [
-        { title: "All-New Transcript Tab:", desc: "Cleaner bento cards with What-If grades and Marks prediction." },
-        { title: "Smooth Trend Bar:", desc: "Expandable GPA trend graph that animates live as grades change." },
-        { title: "Past Semesters Archive:", desc: "Load previous Marks semesters (from Spring 2026 onward)." }
+        { title: "Campus Run Mini-Game:", desc: "Play anytime from the ReFlex popup (top-left gamepad icon), on empty semesters, or when Flex is down." },
+        { title: "Hidden Easter Eggs:", desc: "A couple of quiet surprises are tucked around Flex — keep an eye out!" }
     ],
     feedbackUrl: "https://tally.so/r/5BJ0lv"
 };
