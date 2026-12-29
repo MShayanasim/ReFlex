@@ -5355,6 +5355,100 @@ suite('AttendanceDispute', 'Extracts row date/duration (incl. 0h), formats stude
     assert.ok(printIdx !== -1 && css.slice(printIdx).includes('.ff-att-dispute-btn') && css.slice(printIdx).includes('dialog.ff-att-dispute-dialog'));
 });
 
+suite('MCA', 'NUCES Spring 2020 Table-1 oracle, invariants, coercion & wiring', () => {
+    const start = contentJs.indexOf('const GPA_TIERS = [');
+    const end = contentJs.indexOf('function mountRoot()');
+    assert.ok(start !== -1 && end > start, 'Could not locate GPA_TIERS..mountRoot slice');
+    const sandbox = { Math, Array, Number, Object, console };
+    vm.createContext(sandbox);
+    vm.runInContext(contentJs.slice(start, end), sandbox);
+
+    // 1. Oracle: all 7 official NUCES Spring 2020 Table-1 rows
+    const table1 = [
+        { mca: 40, expected: { 'C-': 30, 'C': 33, 'C+': 38, 'B-': 43, 'B': 48, 'B+': 53, 'A-': 58, 'A': 65, 'A+': 70 } },
+        { mca: 46, expected: { 'D+': 30, 'C-': 34, 'C': 39, 'C+': 44, 'B-': 49, 'B': 54, 'B+': 59, 'A-': 64, 'A': 69, 'A+': 74 } },
+        { mca: 53, expected: { 'D': 30, 'D+': 31, 'C-': 36, 'C': 41, 'C+': 46, 'B-': 51, 'B': 56, 'B+': 61, 'A-': 66, 'A': 71, 'A+': 76 } },
+        { mca: 59, expected: { 'D': 32, 'D+': 37, 'C-': 42, 'C': 47, 'C+': 52, 'B-': 57, 'B': 62, 'B+': 67, 'A-': 72, 'A': 77, 'A+': 82 } },
+        { mca: 68, expected: { 'D': 36, 'D+': 41, 'C-': 46, 'C': 51, 'C+': 56, 'B-': 61, 'B': 66, 'B+': 71, 'A-': 76, 'A': 81, 'A+': 86 } },
+        { mca: 75, expected: { 'D': 43, 'D+': 48, 'C-': 53, 'C': 58, 'C+': 63, 'B-': 68, 'B': 73, 'B+': 78, 'A-': 83, 'A': 88, 'A+': 93 } },
+        { mca: 84, expected: { 'D': 50, 'D+': 57, 'C-': 62, 'C': 67, 'C+': 72, 'B-': 77, 'B': 82, 'B+': 87, 'A': 90, 'A+': 95 } },
+    ];
+    for (const row of table1) {
+        const got = Object.fromEntries(sandbox.buildRelativeMcaTiers(row.mca).filter(t => t.label !== 'F').map(t => [t.label, t.pct]));
+        assert.deepStrictEqual(got, row.expected, `Table-1 mismatch at MCA=${row.mca}`);
+    }
+
+    // 2. Property sweep across full valid domain MCA ∈ [30..89]
+    for (let mca = 30; mca <= 89; mca++) {
+        const tiers = sandbox.buildRelativeMcaTiers(mca);
+        const center = mca < 50 ? 'C+' : (mca < 65 ? 'B-' : 'B');
+        assert.strictEqual(sandbox.pctToGrade(mca, tiers).label, center, `Center grade mismatch at MCA=${mca}`);
+        assert.notStrictEqual(sandbox.pctToGrade(50, tiers).label, 'F', `Rule (v) pass guarantee failed at MCA=${mca}`);
+        assert.ok(['A', 'A+'].includes(sandbox.pctToGrade(90, tiers).label), `Rule (v) A guarantee failed at MCA=${mca}`);
+        assert.strictEqual(sandbox.pctToGrade(29, tiers).label, 'F', `Rule (vi) <30 floor failed at MCA=${mca}`);
+        assert.ok(!['A', 'A+'].includes(sandbox.pctToGrade(64, tiers).label), `Rule (vi) <65 A ceiling failed at MCA=${mca}`);
+        for (let i = 0; i < tiers.length - 1; i++) {
+            assert.ok(tiers[i].pct > tiers[i + 1].pct, `Non-monotonic pct at MCA=${mca}`);
+            assert.ok(tiers[i].gpa >= tiers[i + 1].gpa, `Non-monotonic gpa at MCA=${mca}`);
+        }
+    }
+
+    // 3. Coercion safety: invalid/empty inputs must fall back to GPA_TIERS
+    for (const bad of [null, undefined, '', '   ', false, true, [], [60], NaN, Infinity, -Infinity]) {
+        const out = sandbox.buildRelativeMcaTiers(bad);
+        assert.strictEqual(out[0].label, 'A+', `Unexpected fallback top label for ${JSON.stringify(bad)}`);
+        assert.strictEqual(out[0].pct, 90, `Unexpected fallback A+ pct for ${JSON.stringify(bad)}`);
+        assert.strictEqual(out.length, 12, `Expected 12 absolute tiers for ${JSON.stringify(bad)}`);
+    }
+
+    // 4. Async storage merge race test (cold-load click must not wipe saved courses)
+    let persisted = { 's1::20261::CS1001': { mode: 'rel', mca: 58 } };
+    let pendingGetCb = null;
+    const storageSandbox = {
+        Math, Array, Number, Object, Set, String, console,
+        window: { _ffCurrentSemesterId: '20261' },
+        resolveStudentCacheKey: () => 's1',
+        normalizeCourseCode: (s) => (String(s || '').match(/[A-Z]{2,4}\d{3,4}/i)?.[0] || '').toUpperCase(),
+        GPA_TIERS: sandbox.GPA_TIERS,
+        buildRelativeMcaTiers: sandbox.buildRelativeMcaTiers,
+        chrome: {
+            storage: {
+                local: {
+                    get: (_keys, cb) => { pendingGetCb = cb; },
+                    set: (obj) => { persisted = JSON.parse(JSON.stringify(obj.ff_grading_schemes_v1)); }
+                }
+            }
+        }
+    };
+    const storageStart = contentJs.indexOf('let _ffGradingSchemesCache = {};');
+    const storageEnd = contentJs.indexOf('function _ffBuildThresholdsInnerHtml(');
+    assert.ok(storageStart !== -1 && storageEnd > storageStart, 'Could not locate grading scheme storage slice');
+    vm.createContext(storageSandbox);
+    vm.runInContext(contentJs.slice(storageStart, storageEnd), storageSandbox);
+    let callbackFired = false;
+    storageSandbox._ffLoadGradingSchemes(() => { callbackFired = true; });
+    storageSandbox._ffSetCourseScheme('CS2002', { mode: 'rel', mca: 62 });
+    assert.strictEqual(persisted['s1::20261::CS2002'], undefined, 'Must defer write until initial storage read resolves');
+    pendingGetCb({ ff_grading_schemes_v1: { ...persisted } });
+    assert.strictEqual(callbackFired, true, 'Queued load listener must fire after resolve');
+    assert.deepStrictEqual(persisted['s1::20261::CS1001'], { mode: 'rel', mca: 58 }, 'Saved course must survive cold-load edit');
+    assert.deepStrictEqual(persisted['s1::20261::CS2002'], { mode: 'rel', mca: 62 }, 'Cold-load edit must be persisted after merge');
+    storageSandbox.window._ffCurrentSemesterId = undefined;
+    const coldScheme = storageSandbox._ffGetActiveTiersForCourse('CS1001', 60, '20261').scheme;
+    assert.strictEqual(coldScheme.mode, 'rel', 'semIdOverride must resolve saved mode on cold Transcript tab');
+    assert.strictEqual(coldScheme.mca, 58, 'semIdOverride must resolve saved mca on cold Transcript tab');
+
+    // 5. Integration & regression checks
+    const css = readRootFile('src/content/styles.css');
+    assert.ok(contentJs.includes('function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight, onTargetChange, customTiers)'), 'buildGpaProjectionRow must keep onTargetChange as 4th arg and customTiers as 5th');
+    assert.ok(contentJs.includes('ff-stddev-stat'), 'Marks stats row should surface Std Dev when present');
+    assert.ok(contentJs.includes('_ffBuildMobileScalePillsHtml'), 'Mobile grade scale pills must sync with active tiers');
+    assert.ok(contentJs.includes('if (!overallCard.isConnected) return;'), 'applyCourseScaleUi must bail when overallCard is detached');
+    assert.ok(contentJs.includes('_ffDeriveSemIdFromName(sem && sem.name)'), 'mapMarksDataToTranscriptOverrides must derive semId when global is unset');
+    const printIdx = css.lastIndexOf('@media print');
+    assert.ok(printIdx !== -1 && css.slice(printIdx).includes('.ff-scale-bar'), 'styles.css must hide .ff-scale-bar in @media print');
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;
