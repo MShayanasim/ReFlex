@@ -1564,18 +1564,17 @@ window.ffInitLoginAutoSignIn = ffInitLoginAutoSignIn;
 // ══════════════════════════════════════════════════════════════════════════
 
 const FF_UPDATE_CONFIG = {
-    versionKey: 'v340',
-    storageKey: 'ff_update_v340_note_dismissed',
-    pillText: "🎉 What's New in v3.4",
+    versionKey: 'v350',
+    storageKey: 'ff_update_v350_note_dismissed',
+    pillText: "🎉 What's New in v3.5",
     pillCta: "See updates &rarr;",
-    badgeText: "🎉 WHAT'S NEW IN v3.4",
-    subtitle: "ReFlex has been updated to v3.4!",
+    badgeText: "🎉 WHAT'S NEW IN v3.5",
+    subtitle: "ReFlex has been updated to v3.5!",
     highlights: [
-        { title: "Campus Run Mini-Game:", desc: "Play from the extension popup (top-left icon), empty Marks, or whenever Flex goes down." },
-        { title: "Marks Grade Messages:", desc: "Motivational quips for every grade — with a golden sparkle finish once a course is complete." },
-        { title: "Fun Little Touches:", desc: "Added late-night greetings and a playful UI toggle surprise." }
+        { featured: true, icon: 'wrapped', title: "FAST Wrapped", desc: "Semester & full-degree recap on Transcript — Plot Twist slides, Receipt card & 1-tap Copy Image." },
+        { featured: true, icon: 'relative', title: "Relative (MCA) Grading", desc: "Toggle Absolute or NUCES Relative (MCA) curves across Marks, GPA Planner & Transcript with editable Est. MCA." },
+        { featured: false, title: "1-Click Absent Review Email:", desc: "Tap the mail icon next to any Absent lecture on Attendance to draft a pre-filled review email." }
     ],
-    comingSoonNote: "Relative grading support is on the way in a future update.",
     feedbackUrl: "https://tally.so/r/5BJ0lv"
 };
 
@@ -1591,9 +1590,25 @@ function ffInjectUpdateNote() {
         note.id = 'ff-update-note';
         note.className = 'ff-update-note ff-pill-collapsed';
 
-        const listItemsHtml = FF_UPDATE_CONFIG.highlights
-            .map(h => `<li><strong>${h.title}</strong> ${h.desc}</li>`)
-            .join('');
+        const noteIcons = {
+            wrapped: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg>`,
+            relative: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><path d="M4 16c3-1 4-10 8-10s5 9 8 10"/></svg>`
+        };
+        const featuredItems = FF_UPDATE_CONFIG.highlights.filter(h => h.featured);
+        const secondaryItems = FF_UPDATE_CONFIG.highlights.filter(h => !h.featured);
+        const featuredHtml = featuredItems.length > 0
+            ? `<div class="ff-note-featured-group">${featuredItems.map(h => `
+                <div class="ff-note-featured">
+                    <span class="ff-note-featured-icon" aria-hidden="true">${noteIcons[h.icon] || ''}</span>
+                    <div class="ff-note-featured-body">
+                        <div class="ff-note-featured-title">${h.title}</div>
+                        <div class="ff-note-featured-desc">${h.desc}</div>
+                    </div>
+                </div>`).join('')}</div>`
+            : '';
+        const listItemsHtml = secondaryItems.length > 0
+            ? `<ul class="ff-note-list">${secondaryItems.map(h => `<li><strong>${h.title}</strong> ${h.desc}</li>`).join('')}</ul>`
+            : '';
 
         note.innerHTML = `
             <div class="ff-note-pill-bar" id="ff-note-pill-bar">
@@ -1606,9 +1621,8 @@ function ffInjectUpdateNote() {
                     <button type="button" class="ff-note-close" title="Dismiss" id="ff-note-close-btn">&times;</button>
                 </div>
                 <div class="ff-note-subtitle">${FF_UPDATE_CONFIG.subtitle}</div>
-                <ul class="ff-note-list">
-                    ${listItemsHtml}
-                </ul>
+                ${featuredHtml}
+                ${listItemsHtml}
                 ${FF_UPDATE_CONFIG.comingSoonNote ? `<div class="ff-note-guide" style="margin-top:8px;"><strong>Coming soon:</strong> ${FF_UPDATE_CONFIG.comingSoonNote}</div>` : ''}
                 <div class="ff-note-guide">
                     <strong>How to share feedback:</strong><br>

@@ -6601,17 +6601,65 @@ html.ff-dark .ff-tutorial-next:hover {
     margin-bottom: 10px;
 }
 
+.ff-note-featured-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.ff-note-featured {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(37, 99, 235, 0.05);
+    border: 1px solid rgba(37, 99, 235, 0.16);
+}
+
+.ff-note-featured-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(37, 99, 235, 0.10);
+    color: #2563EB;
+    margin-top: 1px;
+}
+
+.ff-note-featured-body {
+    min-width: 0;
+}
+
+.ff-note-featured-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #0f172a;
+    line-height: 1.3;
+    margin-bottom: 2px;
+}
+
+.ff-note-featured-desc {
+    font-size: 12.5px;
+    color: #475569;
+    line-height: 1.4;
+}
+
 .ff-note-list {
     list-style: disc;
     padding-left: 18px;
     margin: 0 0 12px 0;
-    font-size: 13.5px;
+    font-size: 12.5px;
     line-height: 1.45;
     color: #475569;
 }
 
 .ff-note-list li {
-    margin-bottom: 6px;
+    margin-bottom: 5px;
 }
 
 .ff-note-list li strong {
@@ -6624,9 +6672,9 @@ html.ff-dark .ff-tutorial-next:hover {
     line-height: 1.4;
     margin-bottom: 14px;
     background: #f8fafc;
-    border-left: 3px solid #2563EB;
-    padding: 8px 10px;
-    border-radius: 6px;
+    border: 1px solid #e2e8f0;
+    padding: 9px 11px;
+    border-radius: 8px;
 }
 
 .ff-note-guide strong {
@@ -6732,6 +6780,24 @@ html.ff-dark .ff-note-subtitle {
     color: #F4EDE0 !important;
 }
 
+html.ff-dark .ff-note-featured {
+    background: rgba(56, 189, 248, 0.07) !important;
+    border-color: rgba(56, 189, 248, 0.22) !important;
+}
+
+html.ff-dark .ff-note-featured-icon {
+    background: rgba(56, 189, 248, 0.14) !important;
+    color: #38BDF8 !important;
+}
+
+html.ff-dark .ff-note-featured-title {
+    color: #F4EDE0 !important;
+}
+
+html.ff-dark .ff-note-featured-desc {
+    color: #CBD5E1 !important;
+}
+
 html.ff-dark .ff-note-list {
     color: #CBD5E1 !important;
 }
@@ -6741,9 +6807,9 @@ html.ff-dark .ff-note-list li strong {
 }
 
 html.ff-dark .ff-note-guide {
-    background: #111D33 !important;
+    background: #081020 !important;
     color: #94A3B8 !important;
-    border-left-color: #38BDF8 !important;
+    border: 1px solid #1E2F4D !important;
 }
 
 html.ff-dark .ff-note-guide strong {
