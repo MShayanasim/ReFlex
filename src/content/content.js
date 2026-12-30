@@ -3079,38 +3079,15 @@ function applyBestOfNPreprocessing(marksData) {
             if (cat.items) {
                 cat.items.forEach(item => { delete item._isDropped; });
             }
-            if (cat.givenWeightage > 0 && cat.items && cat.items.length > 0) {
-                let sumWeights = 0;
-                let firstWeight = null;
-                let allSameWeight = true;
-                let gradedItems = [];
-                
-                cat.items.forEach(item => {
-                    if (item.weight > 0) {
-                        sumWeights += item.weight;
-                        if (firstWeight === null) firstWeight = item.weight;
-                        else if (item.weight !== firstWeight) allSameWeight = false;
-                        
-                        const effObt = getEffectiveObtained(item);
-                        if (effObt !== null && item.total > 0) {
-                            gradedItems.push(item);
-                        }
-                    }
+            const bestOfN = resolveBestOfN(cat);
+            if (bestOfN && bestOfN.gradedItems.length > bestOfN.N) {
+                bestOfN.gradedItems.sort((a, b) => {
+                    const pctA = getEffectiveObtained(a) / a.total;
+                    const pctB = getEffectiveObtained(b) / b.total;
+                    return pctB - pctA;
                 });
-
-                if (allSameWeight && firstWeight > 0 && sumWeights > (cat.givenWeightage + 0.01)) {
-                    const N = Math.round(cat.givenWeightage / firstWeight);
-                    if (N > 0 && gradedItems.length > N) {
-                        gradedItems.sort((a, b) => {
-                            const pctA = getEffectiveObtained(a) / a.total;
-                            const pctB = getEffectiveObtained(b) / b.total;
-                            return pctB - pctA;
-                        });
-                        
-                        for (let i = N; i < gradedItems.length; i++) {
-                            gradedItems[i]._isDropped = true;
-                        }
-                    }
+                for (let i = bestOfN.N; i < bestOfN.gradedItems.length; i++) {
+                    bestOfN.gradedItems[i]._isDropped = true;
                 }
             }
         });
@@ -3139,6 +3116,78 @@ function isTwoDecimalMatch(exact, displayed) {
     const truncated = Math.floor(exact * 100 + 1e-9) / 100;
     const rounded = Math.round(exact * 100 + 1e-9) / 100;
     return Math.abs(truncated - displayed) < 1e-9 || Math.abs(rounded - displayed) < 1e-9;
+}
+
+function resolveBestOfN(cat) {
+    if (!cat || !(cat.givenWeightage > 0) || !Array.isArray(cat.items) || cat.items.length === 0) {
+        return null;
+    }
+    const matchesUnit = (exact, displayed) => Math.abs(exact - displayed) <= 1e-9 || isTwoDecimalMatch(exact, displayed);
+
+    let sumWeights = 0;
+    let weightedCount = 0;
+    let firstWeight = null;
+    let allSameWeight = true;
+    const gradedItems = [];
+
+    for (const item of cat.items) {
+        if (item.weight > 0) {
+            sumWeights += item.weight;
+            weightedCount++;
+            if (firstWeight === null) firstWeight = item.weight;
+            else if (Math.abs(item.weight - firstWeight) > 1e-9) allSameWeight = false;
+
+            const effObt = getEffectiveObtained(item);
+            if (effObt !== null && item.total > 0) {
+                gradedItems.push(item);
+            }
+        }
+    }
+
+    if (!allSameWeight || !(firstWeight > 0) || sumWeights <= cat.givenWeightage + 0.01) {
+        return null;
+    }
+    // Reject all-M rounding overshoot (e.g., 27 x 0.19 = 5.13 for givenWeightage = 5)
+    if (matchesUnit(cat.givenWeightage / weightedCount, firstWeight)) {
+        return null;
+    }
+
+    const N = Math.round(cat.givenWeightage / firstWeight);
+    if (!(N > 0) || weightedCount <= N) {
+        return null;
+    }
+
+    const unit = cat.givenWeightage / N;
+    // Reject floored Total.Weightage (e.g., 14 x 1.42 = 19.88 with Total = 19, 19/13 != 1.42)
+    if (!matchesUnit(unit, firstWeight)) {
+        return null;
+    }
+
+    // Cross-check givenObtained to catch coincidental floored-total collisions (e.g., 14 x 1.07, Total = 14)
+    if (gradedItems.length > N && cat.givenObtained !== null && cat.givenObtained !== undefined && !isNaN(cat.givenObtained)) {
+        const sorted = gradedItems.slice().sort((a, b) => (getEffectiveObtained(b) / b.total) - (getEffectiveObtained(a) / a.total));
+        let sumPctTopN = 0;
+        let sumPctAll = 0;
+        for (let i = 0; i < sorted.length; i++) {
+            const pct = getEffectiveObtained(sorted[i]) / sorted[i].total;
+            sumPctAll += pct;
+            if (i < N) sumPctTopN += pct;
+        }
+        if (sumPctAll - sumPctTopN > 1e-9) {
+            const obt = cat.givenObtained;
+            const errTopN = Math.min(Math.abs(obt - sumPctTopN * unit), Math.abs(obt - sumPctTopN * firstWeight));
+            let errAll = Math.abs(obt - sumPctAll * firstWeight);
+            const candTarget = weightedCount <= 25 ? Math.round(sumWeights * 2) / 2 : (weightedCount <= 50 ? Math.round(sumWeights) : null);
+            if (candTarget !== null && matchesUnit(candTarget / weightedCount, firstWeight)) {
+                errAll = Math.min(errAll, Math.abs(obt - sumPctAll * (candTarget / weightedCount)));
+            }
+            if (errTopN > 0.02 && errAll + 1e-6 < errTopN && errAll <= Math.max(0.05, weightedCount * 0.01)) {
+                return null;
+            }
+        }
+    }
+
+    return { N, unit, gradedItems };
 }
 
 function isNonQuarterTwoDecimal(val) {
@@ -3187,20 +3236,10 @@ function reconcileCategoryWeights(marksData) {
             const minWeight = Math.min(...activeItems.map(item => item.weight));
 
             // 1. Best-of-N fractional split (handles partially graded and fully dropped states)
-            if (cat.givenWeightage > 0 && allWeighted.length > 0) {
-                const rawFirst = allWeighted[0].weight;
-                const allSameRaw = allWeighted.every(item => Math.abs(item.weight - rawFirst) < 1e-9);
-                const sumRaw = allWeighted.reduce((acc, item) => acc + item.weight, 0);
-                if (allSameRaw && sumRaw > cat.givenWeightage + 0.01) {
-                    const N = Math.round(cat.givenWeightage / rawFirst);
-                    if (N > 0) {
-                        const unit = cat.givenWeightage / N;
-                        if (isTwoDecimalMatch(unit, rawFirst)) {
-                            activeItems.forEach(item => { item._effectiveWeight = unit; });
-                            return;
-                        }
-                    }
-                }
+            const bestOfN = resolveBestOfN(cat);
+            if (bestOfN && isTwoDecimalMatch(bestOfN.unit, firstWeight)) {
+                activeItems.forEach(item => { item._effectiveWeight = bestOfN.unit; });
+                return;
             }
 
             // 2. Tier 1: Reconcile against explicit FLEX Total.Weightage when gap is pure rounding drift

@@ -691,6 +691,201 @@ suite('Marks', "21. Category weighted vs-avg comparison catches Simpson's Parado
     approxEqual(catStats.comparableWtObtained - catStats.comparableAvgWt, -1.5, 1e-9, 'weighted delta is -1.5 wt');
 });
 
+suite('Marks', '22. Best-of-N guards reject floored Total.Weightage, collisions & rounding overshoot', () => {
+    // 1. Exact reported bug: 14 x 1.42 (10/10 each), floored givenWeightage=19, givenObtained=19.99998
+    const lab14 = {
+        courseName: 'CS1022A',
+        categories: [{
+            name: 'Lab Work',
+            givenWeightage: 19,
+            givenObtained: 19.99998,
+            items: Array.from({ length: 14 }, (_, i) => ({
+                label: String(i + 1), weight: 1.42, obtained: 10, total: 10, avg: 10
+            }))
+        }]
+    };
+    const [sLab14] = runMarksPipeline([lab14]);
+    assert.strictEqual(lab14.categories[0].items.filter(i => i._isDropped).length, 0, '14 labs must have 0 dropped');
+    approxEqual(sLab14.gradedWeight, 20, 1e-9, '14 labs gradedWeight');
+    approxEqual(sLab14.categoryStats.get(lab14.categories[0]).catObtained, 140, 1e-9, '14 labs catObtained');
+    approxEqual(sLab14.categoryStats.get(lab14.categories[0]).catTotal, 140, 1e-9, '14 labs catTotal');
+    approxEqual(sLab14.totalObtained, 19.99998, 1e-9, '14 labs adopts givenObtained');
+    approxEqual(sLab14.overallPct, (19.99998 / 20) * 100, 1e-9, '14 labs overallPct');
+
+    // 2. Floored total when Lab #14 is 0/10 (Guard 2 prevents dropping it)
+    const lab14Zero = {
+        courseName: 'CS1022B',
+        categories: [{
+            name: 'Lab Work',
+            givenWeightage: 19,
+            givenObtained: 18.57141,
+            items: Array.from({ length: 14 }, (_, i) => ({
+                label: String(i + 1), weight: 1.42, obtained: i === 13 ? 0 : 10, total: 10, avg: 9.5
+            }))
+        }]
+    };
+    const [sLab14Zero] = runMarksPipeline([lab14Zero]);
+    assert.strictEqual(lab14Zero.categories[0].items.filter(i => i._isDropped).length, 0, '14 labs with 0/10 must have 0 dropped');
+    approxEqual(sLab14Zero.gradedWeight, 20, 1e-9, '14 labs zero gradedWeight');
+    approxEqual(sLab14Zero.categoryStats.get(lab14Zero.categories[0]).catObtained, 130, 1e-9, '14 labs zero catObtained');
+    approxEqual(sLab14Zero.categoryStats.get(lab14Zero.categories[0]).catTotal, 140, 1e-9, '14 labs zero catTotal');
+    approxEqual(sLab14Zero.overallPct, (130 / 140) * 100, 1e-3, '14 labs zero overallPct');
+
+    // 3a. Coincidental floored-total collision: 14 x 1.07 = 14.98, givenWeightage=14, full marks
+    const col14Full = {
+        courseName: 'CS1022C',
+        categories: [{
+            name: 'Lab',
+            givenWeightage: 14,
+            givenObtained: 14.99998,
+            items: Array.from({ length: 14 }, (_, i) => ({
+                label: String(i + 1), weight: 1.07, obtained: 10, total: 10
+            }))
+        }]
+    };
+    const [sCol14Full] = runMarksPipeline([col14Full]);
+    assert.strictEqual(col14Full.categories[0].items.filter(i => i._isDropped).length, 0, '14x1.07 full must have 0 dropped');
+    approxEqual(sCol14Full.gradedWeight, 15, 1e-9, '14x1.07 full gradedWeight');
+    approxEqual(sCol14Full.totalObtained, 14.99998, 1e-9, '14x1.07 full totalObtained');
+
+    // 3b. Same 14 x 1.07 collision at 50%
+    const col14Half = {
+        courseName: 'CS1022D',
+        categories: [{
+            name: 'Lab',
+            givenWeightage: 14,
+            givenObtained: 7.5,
+            items: Array.from({ length: 14 }, (_, i) => ({
+                label: String(i + 1), weight: 1.07, obtained: 5, total: 10
+            }))
+        }]
+    };
+    const [sCol14Half] = runMarksPipeline([col14Half]);
+    assert.strictEqual(col14Half.categories[0].items.filter(i => i._isDropped).length, 0, '14x1.07 half must have 0 dropped');
+    approxEqual(sCol14Half.gradedWeight, 15, 1e-9, '14x1.07 half gradedWeight');
+    approxEqual(sCol14Half.totalObtained, 7.5, 1e-9, '14x1.07 half totalObtained');
+
+    // 3c. Coincidental collision: 11 x 0.90 = 9.90, givenWeightage=9, givenObtained=9.99999
+    const col11 = {
+        courseName: 'CS1022E',
+        categories: [{
+            name: 'Quiz',
+            givenWeightage: 9,
+            givenObtained: 9.99999,
+            items: Array.from({ length: 11 }, (_, i) => ({
+                label: String(i + 1), weight: 0.9, obtained: 10, total: 10
+            }))
+        }]
+    };
+    const [sCol11] = runMarksPipeline([col11]);
+    assert.strictEqual(col11.categories[0].items.filter(i => i._isDropped).length, 0, '11x0.90 full must have 0 dropped');
+    approxEqual(sCol11.gradedWeight, 10, 1e-9, '11x0.90 full gradedWeight');
+
+    // 3d. Genuine Best-10-of-11 with same weights and givenObtained=9.00
+    const realBest10 = {
+        courseName: 'CS1022F',
+        categories: [{
+            name: 'Quiz',
+            givenWeightage: 9,
+            givenObtained: 9.0,
+            items: Array.from({ length: 11 }, (_, i) => ({
+                label: String(i + 1), weight: 0.9, obtained: i === 10 ? 5 : 10, total: 10
+            }))
+        }]
+    };
+    const [sRealBest10] = runMarksPipeline([realBest10]);
+    assert.strictEqual(realBest10.categories[0].items[10]._isDropped, true, 'Best-10-of-11 must drop item 11');
+    approxEqual(sRealBest10.gradedWeight, 9, 1e-9, 'Best-10-of-11 gradedWeight');
+    approxEqual(sRealBest10.totalObtained, 9, 1e-9, 'Best-10-of-11 totalObtained');
+
+    // 4. All-M rounding overshoot (Guard 1): 27 x 0.19 = 5.13, givenWeightage=5
+    const overshoot27 = {
+        courseName: 'CS1022G',
+        categories: [{
+            name: 'Activity',
+            givenWeightage: 5,
+            items: Array.from({ length: 27 }, (_, i) => ({
+                label: String(i + 1), weight: 0.19, obtained: 10, total: 10
+            }))
+        }]
+    };
+    const [sOvershoot27] = runMarksPipeline([overshoot27]);
+    assert.strictEqual(overshoot27.categories[0].items.filter(i => i._isDropped).length, 0, '27x0.19 must have 0 dropped');
+    approxEqual(sOvershoot27.gradedWeight, 5, 1e-9, '27x0.19 gradedWeight');
+    approxEqual(sOvershoot27.totalObtained, 5, 1e-9, '27x0.19 totalObtained');
+
+    // 5a. Genuine Best-3-of-4 with bonus marks
+    const bonusBest = {
+        courseName: 'CS1022H',
+        categories: [{
+            name: 'Quiz',
+            givenWeightage: 10,
+            givenObtained: 10.33333,
+            items: [
+                { label: '1', weight: 3.33, obtained: 11, total: 10 },
+                { label: '2', weight: 3.33, obtained: 10, total: 10 },
+                { label: '3', weight: 3.33, obtained: 10, total: 10 },
+                { label: '4', weight: 3.33, obtained: 2, total: 10 }
+            ]
+        }]
+    };
+    const [sBonusBest] = runMarksPipeline([bonusBest]);
+    assert.strictEqual(bonusBest.categories[0].items[3]._isDropped, true, 'bonus Best-3-of-4 drops lowest');
+    approxEqual(sBonusBest.gradedWeight, 10, 1e-9, 'bonus Best-3-of-4 gradedWeight');
+    approxEqual(sBonusBest.totalObtained, 10.33333, 1e-9, 'bonus Best-3-of-4 totalObtained');
+
+    // 5b. Genuine Best-3-of-4 with tiny dropped score
+    const tinyBest = {
+        courseName: 'CS1022I',
+        categories: [{
+            name: 'Quiz',
+            givenWeightage: 10,
+            givenObtained: 9.99999,
+            items: [
+                { label: '1', weight: 3.33, obtained: 10, total: 10 },
+                { label: '2', weight: 3.33, obtained: 10, total: 10 },
+                { label: '3', weight: 3.33, obtained: 10, total: 10 },
+                { label: '4', weight: 3.33, obtained: 0.03, total: 10 }
+            ]
+        }]
+    };
+    const [sTinyBest] = runMarksPipeline([tinyBest]);
+    assert.strictEqual(tinyBest.categories[0].items[3]._isDropped, true, 'tiny Best-3-of-4 drops lowest');
+    approxEqual(sTinyBest.gradedWeight, 10, 1e-9, 'tiny Best-3-of-4 gradedWeight');
+
+    // 5c. Exact-weight Best-4-of-5
+    const exactBest = {
+        courseName: 'CS1022J',
+        categories: [{
+            name: 'Quiz',
+            givenWeightage: 10,
+            items: [10, 9, 8, 7, 2].map((obt, i) => ({
+                label: String(i + 1), weight: 2.5, obtained: obt, total: 10
+            }))
+        }]
+    };
+    const [sExactBest] = runMarksPipeline([exactBest]);
+    assert.strictEqual(exactBest.categories[0].items[4]._isDropped, true, 'exact Best-4-of-5 drops lowest');
+    approxEqual(sExactBest.gradedWeight, 10, 1e-9, 'exact Best-4-of-5 gradedWeight');
+    approxEqual(sExactBest.totalObtained, 8.5, 1e-9, 'exact Best-4-of-5 totalObtained');
+
+    // 5d. Truncated-total Best-3-of-4 (givenWeightage=9.99)
+    const truncBest = {
+        courseName: 'CS1022K',
+        categories: [{
+            name: 'Quiz',
+            givenWeightage: 9.99,
+            items: [10, 9, 8, 2].map((obt, i) => ({
+                label: String(i + 1), weight: 3.33, obtained: obt, total: 10
+            }))
+        }]
+    };
+    const [sTruncBest] = runMarksPipeline([truncBest]);
+    assert.strictEqual(truncBest.categories[0].items[3]._isDropped, true, 'truncated Best-3-of-4 drops lowest');
+    approxEqual(sTruncBest.gradedWeight, 10, 1e-9, 'truncated Best-3-of-4 gradedWeight');
+    approxEqual(sTruncBest.totalObtained, (1 + 0.9 + 0.8) * (10 / 3), 1e-9, 'truncated Best-3-of-4 totalObtained');
+});
+
 // ── 3. CGPA Planner & Color Scale Tests ──────────────────────────────────
 function loadCgpaHelpers() {
     const s1a = contentJs.indexOf('const NON_GPA_GRADES =');
