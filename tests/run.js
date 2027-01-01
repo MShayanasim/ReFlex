@@ -3671,6 +3671,43 @@ suite('Email', '4. worker.js hashes email rate-limit keys via sha256Prefix and i
     assert.ok(!workerSrc.includes('BREVO_API_KEY_3'), 'worker.js must not reference deleted BREVO_API_KEY_3');
 });
 
+suite('Email', '5. worker.js allows valid extension Referer when Origin is omitted and blocks invalid/spoofed origins', async () => {
+    const workerSrc = readRootFile('cloudflare-worker/src/worker.js')
+        .replace(/import\s+\{\s*DurableObject\s*\}\s+from\s+["']cloudflare:workers["'];?/, '')
+        .replace('export class RateLimiterDO', 'class RateLimiterDO')
+        .replace('export default {', 'const worker = {') + '\nworker;';
+    const ctx = {
+        DurableObject: class {},
+        Request, Response, URL, Headers, URLSearchParams, TextEncoder, crypto,
+        fetch: () => { throw new Error('unexpected fetch'); }
+    };
+    vm.createContext(ctx);
+    const worker = vm.runInContext(workerSrc, ctx);
+    const callAuth = (headers) => worker.fetch(
+        new Request('https://reflex-notifier.shayanasim-dev.workers.dev/api/auth', { method: 'POST', headers, body: '{}' }),
+        {}, {}
+    );
+
+    const crRes = await callAuth({ Referer: 'chrome-extension://hljpjnkdjelocgcgocknamkjafgbfkfg/_generated_background_page.html' });
+    assert.strictEqual(crRes.status, 400, 'Valid Chromium Referer without Origin must pass origin gate');
+    assert.strictEqual(crRes.headers.get('Access-Control-Allow-Origin'), 'chrome-extension://hljpjnkdjelocgcgocknamkjafgbfkfg');
+
+    const fxRes = await callAuth({ Referer: 'moz-extension://12345678-1234-4123-8123-1234567890ab/_generated_background_page.html' });
+    assert.strictEqual(fxRes.status, 400, 'Valid Firefox Referer without Origin must pass origin gate');
+
+    const spoofRes = await callAuth({ Referer: 'https://evil.com/chrome-extension://hljpjnkdjelocgcgocknamkjafgbfkfg/' });
+    assert.strictEqual(spoofRes.status, 403, 'Spoofed Referer prefix must be rejected');
+
+    const overrideRes = await callAuth({
+        Origin: 'https://evil.com',
+        Referer: 'chrome-extension://hljpjnkdjelocgcgocknamkjafgbfkfg/_generated_background_page.html'
+    });
+    assert.strictEqual(overrideRes.status, 403, 'Explicit non-extension Origin must not be overridden by Referer');
+
+    const missingRes = await callAuth({});
+    assert.strictEqual(missingRes.status, 403, 'Missing both Origin and Referer must be rejected');
+});
+
 suite('CGPA', '14. Transcript repeat provenance & What-If simulation preserve immutability and repeat deduplication', () => {
     const semesters = [
         {

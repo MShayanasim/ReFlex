@@ -195,6 +195,9 @@ export class RateLimiterDO extends DurableObject {
 export default {
   async fetch(request, env, ctx) {
     const requestOrigin = request.headers.get("Origin");
+    // Some extension background fetches omit Origin and only send Referer
+    const refererMatch = !requestOrigin && /^((?:chrome-extension|extension|moz-extension):\/\/[^/?#]+)(?:\/|$)/i.exec((request.headers.get("Referer") || "").trim());
+    const effectiveOrigin = requestOrigin || (refererMatch && refererMatch[1].toLowerCase()) || null;
     // Match our extension ID across Chromium (chrome-extension://, extension://) and Firefox (moz-extension://)
     const extensionId = "hljpjnkdjelocgcgocknamkjafgbfkfg";
     const expectedClientId = "650320840540-bjo54gekj5o1m0s5cmekiq6c86op2f5e.apps.googleusercontent.com";
@@ -202,15 +205,15 @@ export default {
     const firefoxRedirectUri = "https://4c7fd20e541415917e775a2bc5b1dd192b4d1bea.extensions.allizom.org/";
     const allowedRedirectUris = new Set([expectedRedirectUri, firefoxRedirectUri]);
     const isAllowedChromiumExt = Boolean(
-      requestOrigin &&
-      requestOrigin.endsWith("://" + extensionId) &&
-      /^(chrome-extension|extension)$/.test(requestOrigin.split("://")[0])
+      effectiveOrigin &&
+      effectiveOrigin.endsWith("://" + extensionId) &&
+      /^(chrome-extension|extension)$/.test(effectiveOrigin.split("://")[0])
     );
     const isAllowedFirefoxExt = Boolean(
-      requestOrigin && /^moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestOrigin)
+      effectiveOrigin && /^moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(effectiveOrigin)
     );
     const isAllowedExtension = isAllowedChromiumExt || isAllowedFirefoxExt;
-    const corsOrigin = isAllowedExtension ? requestOrigin : "chrome-extension://" + extensionId;
+    const corsOrigin = isAllowedExtension ? effectiveOrigin : "chrome-extension://" + extensionId;
 
     const corsHeaders = {
       "Access-Control-Allow-Origin": corsOrigin,
